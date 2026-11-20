@@ -1,6 +1,7 @@
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { redirect } from 'next/navigation';
+import Image from 'next/image';
 import AcceptInviteForm from '@/components/AcceptInviteForm';
 import { UserCheck, ShieldAlert } from 'lucide-react';
 
@@ -35,6 +36,18 @@ export default async function InvitePage(props: { params: Promise<{ token: strin
   if (!invite) {
     return (
       <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 dark:bg-zinc-950 min-h-screen p-4">
+        <div className="flex items-center gap-2 mb-6">
+          <Image
+            src="/logo.png"
+            alt="Pillar Logo"
+            width={26}
+            height={26}
+            className="w-6.5 h-6.5 object-contain dark:invert"
+          />
+          <span className="text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+            Pillar
+          </span>
+        </div>
         <div className="max-w-md w-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800/80 p-8 rounded-2xl shadow-sm text-center">
           <div className="w-12 h-12 bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400 rounded-full flex items-center justify-center mx-auto mb-4 border border-amber-200/50 dark:border-amber-800/30">
             <ShieldAlert className="w-5 h-5" />
@@ -48,6 +61,18 @@ export default async function InvitePage(props: { params: Promise<{ token: strin
 
   return (
     <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 dark:bg-zinc-950 min-h-screen p-4">
+      <div className="flex items-center gap-2 mb-6">
+        <Image
+          src="/logo.png"
+          alt="Pillar Logo"
+          width={26}
+          height={26}
+          className="w-6.5 h-6.5 object-contain dark:invert"
+        />
+        <span className="text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+          Pillar
+        </span>
+      </div>
       <div className="max-w-md w-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800/80 p-8 rounded-2xl shadow-sm flex flex-col items-center text-center">
         <div className="w-12 h-12 bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 rounded-2xl flex items-center justify-center mb-6 border border-zinc-200 dark:border-zinc-700 shadow-sm">
           <UserCheck className="w-6 h-6" />

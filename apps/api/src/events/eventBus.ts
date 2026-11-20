@@ -1,7 +1,7 @@
 import { Queue } from 'bullmq'
 import { redis } from '../lib/redis.js'
 
-const redisEnabled = !!process.env.REDIS_URL;
+const redisEnabled = !!process.env.REDIS_URL && process.env.DISABLE_WORKER !== 'true';
 
 // We create separate queues for each domain so they can be processed independently
 export const activityQueue = redisEnabled ? new Queue('pillar-activity', { connection: redis as any }) : null;

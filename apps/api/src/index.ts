@@ -1,8 +1,8 @@
 import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
-// For the free tier, we run the worker inside the same process as the API.
-if (!process.env.DISABLE_WORKER) {
+// For local dev with local Redis, workers run inside the same process.
+if (process.env.DISABLE_WORKER !== 'true') {
   import('./workers/index.js');
 }
 import authRouter from './routes/auth.js'

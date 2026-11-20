@@ -3,6 +3,7 @@
 import { useEffect, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
+import Image from "next/image";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api";
 
@@ -79,6 +80,18 @@ function GithubCallbackContent() {
 
   return (
     <div className="max-w-md mx-auto mt-20 bg-white dark:bg-zinc-950 p-8 rounded-xl shadow border border-gray-100 dark:border-zinc-800">
+      <div className="flex items-center gap-2.5 mb-6 pb-4 border-b border-zinc-100 dark:border-zinc-800">
+        <Image
+          src="/logo.png"
+          alt="Pillar Logo"
+          width={24}
+          height={24}
+          className="w-6 h-6 object-contain dark:invert"
+        />
+        <span className="text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+          Pillar
+        </span>
+      </div>
       <h1 className="text-2xl font-bold mb-4">GitHub App Installed!</h1>
       <p className="text-gray-600 dark:text-gray-400 mb-6">
         The GitHub App was successfully installed (ID: {installationId}). 

@@ -26,8 +26,11 @@ export async function createWorkspaceAction(name: string) {
     throw new Error("Failed to create workspace");
   }
 
-  // Refresh the home page to show the new workspace
+  // Refresh the workspaces and home pages to show the new workspace
+  revalidatePath("/workspaces");
   revalidatePath("/");
+  const data = await res.json().catch(() => null);
+  return data?.data || null;
 }
 
 export async function createInviteAction(workspaceId: string, email: string, role: string) {
@@ -53,6 +56,7 @@ export async function createInviteAction(workspaceId: string, email: string, rol
   }
 
   const data = await res.json();
+  revalidatePath(`/workspaces/${workspaceId}`);
   return data;
 }
 
@@ -76,6 +80,7 @@ export async function acceptInviteAction(token: string) {
     throw new Error(errorData.error || "Failed to accept invite");
   }
 
+  revalidatePath("/workspaces");
   revalidatePath("/");
   return await res.json();
 }

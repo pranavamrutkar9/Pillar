@@ -1,5 +1,6 @@
 import { ReactNode } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { getProjectByIdAction } from "../../../actions/projectActions";
 import { notFound } from "next/navigation";
 import { cookies } from "next/headers";
@@ -8,6 +9,7 @@ import { authOptions } from "../../../lib/auth";
 import NotificationCenter from "../../../components/NotificationCenter";
 import GlobalSearch from "../../../components/Search/GlobalSearch";
 import ProjectNav from "../../../components/ProjectNav";
+import { ThemeToggle } from "../../../components/ThemeToggle";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 
 export default async function ProjectLayout(props: { params: Promise<{ projectId: string }>, children: ReactNode }) {
@@ -33,12 +35,23 @@ export default async function ProjectLayout(props: { params: Promise<{ projectId
           
           {/* Top Row: Breadcrumbs & Utilities */}
           <div className="flex justify-between items-center h-14 border-b border-zinc-100 dark:border-zinc-900">
-            <div className="flex items-center gap-2 text-xs">
+            <div className="flex items-center gap-3 text-xs">
+              <Link href="/workspaces" className="flex items-center gap-2 pr-3 border-r border-zinc-200 dark:border-zinc-800 group hover:opacity-85 transition-opacity">
+                <Image
+                  src="/logo.png"
+                  alt="Pillar Logo"
+                  width={20}
+                  height={20}
+                  className="w-5 h-5 object-contain dark:invert"
+                />
+                <span className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+                  Pillar
+                </span>
+              </Link>
               <Link 
                 href={`/workspaces/${project.workspaceId}`} 
                 className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors flex items-center gap-1 font-medium"
               >
-                <ArrowLeft className="w-3 h-3" />
                 <span>Workspace</span>
               </Link>
               <ChevronRight className="w-3 h-3 text-zinc-300 dark:text-zinc-700" />
@@ -52,6 +65,7 @@ export default async function ProjectLayout(props: { params: Promise<{ projectId
 
             <div className="flex items-center gap-3">
               <GlobalSearch workspaceId={project.workspaceId} sessionToken={sessionToken} />
+              <ThemeToggle />
               <NotificationCenter sessionToken={sessionToken} />
             </div>
           </div>

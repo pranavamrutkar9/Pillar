@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useSession, SessionProvider } from "next-auth/react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 
 function ProfileSettingsForm({ sessionToken }: { sessionToken?: string }) {
@@ -73,9 +74,28 @@ function ProfileSettingsForm({ sessionToken }: { sessionToken?: string }) {
     <div className="flex flex-col flex-1 p-8 bg-zinc-50 dark:bg-black w-full min-h-screen font-sans">
       <div className="max-w-2xl w-full mx-auto flex flex-col gap-8">
         
-        <div className="flex flex-col gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-6">
-          <h1 className="text-2xl font-bold text-black dark:text-white tracking-tight">Your Profile</h1>
-          <p className="text-zinc-500 dark:text-zinc-400">Update your personal information.</p>
+        <div className="flex justify-between items-center border-b border-zinc-200 dark:border-zinc-800 pb-6">
+          <div className="flex items-center gap-3">
+            <Link href="/workspaces" className="flex items-center gap-2 pr-3 border-r border-zinc-200 dark:border-zinc-800 group hover:opacity-85 transition-opacity">
+              <Image
+                src="/logo.png"
+                alt="Pillar Logo"
+                width={24}
+                height={24}
+                className="w-6 h-6 object-contain dark:invert"
+              />
+              <span className="text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+                Pillar
+              </span>
+            </Link>
+            <div className="flex flex-col gap-0.5">
+              <h1 className="text-2xl font-bold text-black dark:text-white tracking-tight">Your Profile</h1>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">Update your personal information.</p>
+            </div>
+          </div>
+          <Link href="/workspaces" className="text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100">
+            ← Back to Workspaces
+          </Link>
         </div>
 
         {!isEditing ? (

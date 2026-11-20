@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { AlertTriangle, RefreshCw, Home } from 'lucide-react';
 
 export default function Error({
@@ -21,6 +22,18 @@ export default function Error({
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-zinc-50 dark:bg-zinc-950 font-sans text-center p-6">
         <div className="space-y-4 max-w-sm">
+          <div className="flex items-center justify-center gap-2 mb-2">
+            <Image
+              src="/logo.png"
+              alt="Pillar Logo"
+              width={26}
+              height={26}
+              className="w-6.5 h-6.5 object-contain dark:invert"
+            />
+            <span className="text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+              Pillar
+            </span>
+          </div>
           <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 mb-2">
             <AlertTriangle className="w-6 h-6" />
           </div>
@@ -45,6 +58,18 @@ export default function Error({
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-zinc-50 dark:bg-zinc-950 font-sans text-center p-6">
       <div className="space-y-4 max-w-sm">
+        <div className="flex items-center justify-center gap-2 mb-2">
+          <Image
+            src="/logo.png"
+            alt="Pillar Logo"
+            width={26}
+            height={26}
+            className="w-6.5 h-6.5 object-contain dark:invert"
+          />
+          <span className="text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+            Pillar
+          </span>
+        </div>
         <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 mb-2">
           <AlertTriangle className="w-6 h-6" />
         </div>

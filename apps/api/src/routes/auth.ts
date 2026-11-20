@@ -17,20 +17,24 @@ router.post('/signin', asyncHandler(async (req, res) => {
   const user = await prisma.user.upsert({
     where: { email },
     update: {
-      avatarUrl,
-      githubId,
-      githubUsername,
+      avatarUrl: avatarUrl || undefined,
+      githubId: githubId ? String(githubId) : undefined,
+      githubUsername: githubUsername || undefined,
     },
     create: {
       email,
-      username: githubUsername,
-      avatarUrl,
-      githubId,
-      githubUsername,
+      username: githubUsername || username || email.split('@')[0],
+      avatarUrl: avatarUrl || undefined,
+      githubId: githubId ? String(githubId) : undefined,
+      githubUsername: githubUsername || undefined,
     },
   });
 
-  await emit('user.signed_in', { userId: user.id, email: user.email });
+  // Non-blocking event emission so redis connectivity issues never block authentication
+  emit('user.signed_in', { userId: user.id, email: user.email }).catch((err) => {
+    console.warn('[Auth] emit user.signed_in failed (non-blocking):', err.message);
+  });
+
   return successResponse(res, user);
 }));
 

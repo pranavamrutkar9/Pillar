@@ -3,7 +3,7 @@ import ProjectSettings from "../../../../components/ProjectSettings";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-export default async function SettingsPage({ params }: { params: { projectId: string } }) {
+export default async function SettingsPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;
   
   const project = await getProjectByIdAction(projectId);

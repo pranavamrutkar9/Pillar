@@ -4,6 +4,12 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, AlertCircle } from "lucide-react";
+import PillarLogo from "../PillarLogo";
+import NotificationCenter from "../NotificationCenter";
+import { UserMenu } from "../UserMenu";
+import { ThemeToggle } from "../ThemeToggle";
+import GlobalSearch from "../Search/GlobalSearch";
+import { WorkflowSidebar } from "./WorkflowSidebar";
 import PrdInputHero from "./PrdInputHero";
 import ClarificationCards from "./ClarificationCards";
 import BreakdownEditorStudio, { ProjectBreakdownData } from "./BreakdownEditorStudio";
@@ -15,9 +21,24 @@ import {
 
 interface ClientBreakdownFlowProps {
   workspaceId: string;
+  workspace?: {
+    id: string;
+    name: string;
+    slug: string;
+  } | null;
+  sessionUser?: {
+    name?: string | null;
+    email?: string | null;
+    image?: string | null;
+  } | null;
+  sessionToken?: string;
 }
 
-export default function ClientBreakdownFlow({ workspaceId }: ClientBreakdownFlowProps) {
+export default function ClientBreakdownFlow({
+  workspaceId,
+  sessionUser,
+  sessionToken,
+}: ClientBreakdownFlowProps) {
   const router = useRouter();
 
   // Step state (1: Input, 2: Clarify, 3: Studio)
@@ -115,98 +136,143 @@ export default function ClientBreakdownFlow({ workspaceId }: ClientBreakdownFlow
   };
 
   return (
-    <div className="space-y-8">
-      {/* Navigation & Progress Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-zinc-200 dark:border-zinc-800">
-        <Link
-          href={`/workspaces/${workspaceId}/projects`}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          Back to Projects
-        </Link>
+    <div className="flex flex-col flex-1 items-center w-full min-h-screen">
+      {/* 1. Header Matching Approved Direction */}
+      <header className="h-14 w-full border-b border-border px-4 sm:px-6 flex items-center justify-between bg-card/80 backdrop-blur-md sticky top-0 z-40">
+        {/* Left: Pillar Brand & Back to Projects */}
+        <div className="flex items-center gap-4">
+          <PillarLogo
+            href="/workspaces"
+            size={22}
+            textClassName="text-base font-bold tracking-tight text-foreground"
+          />
 
-        {/* 3-Step Wizard Indicator */}
-        <div className="flex items-center gap-2 text-xs">
-          <div
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-full font-medium ${
-              step === 1
-                ? "bg-violet-600 text-white"
-                : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400"
-            }`}
+          <Link
+            href={`/workspaces/${workspaceId}?tab=projects`}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors group cursor-pointer"
           >
-            <span>1</span>
-            <span>Input PRD</span>
+            <ArrowLeft className="w-3.5 h-3.5 group-hover:-translate-x-0.5 transition-transform" />
+            <span>Back to Projects</span>
+          </Link>
+        </div>
+
+        {/* Right: 3-Step Progress Indicators & Global Tools */}
+        <div className="flex items-center gap-4">
+          {/* 3-Step Progress Indicator */}
+          <div className="hidden md:flex items-center gap-2 text-xs select-none">
+            {/* Step 1 */}
+            <button
+              type="button"
+              onClick={() => step > 1 && setStep(1)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-all ${
+                step === 1
+                  ? "bg-primary text-primary-foreground shadow-xs ring-1 ring-primary/30"
+                  : step > 1
+                  ? "bg-card border border-border text-muted-foreground hover:text-foreground cursor-pointer"
+                  : "bg-card/40 border border-border/50 text-muted-foreground/60 cursor-default"
+              }`}
+            >
+              <span className="font-mono">1</span>
+              <span>Input PRD</span>
+            </button>
+
+            <span className="text-muted-foreground/50 text-xs font-mono">→</span>
+
+            {/* Step 2 */}
+            <button
+              type="button"
+              onClick={() => step > 2 && setStep(2)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-all ${
+                step === 2
+                  ? "bg-primary text-primary-foreground shadow-xs ring-1 ring-primary/30"
+                  : step > 2
+                  ? "bg-card border border-border text-muted-foreground hover:text-foreground cursor-pointer"
+                  : "bg-card/40 border border-border/50 text-muted-foreground/60 cursor-default"
+              }`}
+            >
+              <span className="font-mono">2</span>
+              <span>Clarifications</span>
+            </button>
+
+            <span className="text-muted-foreground/50 text-xs font-mono">→</span>
+
+            {/* Step 3 */}
+            <div
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-all ${
+                step === 3
+                  ? "bg-primary text-primary-foreground shadow-xs ring-1 ring-primary/30"
+                  : "bg-card/40 border border-border/50 text-muted-foreground/60 cursor-default"
+              }`}
+            >
+              <span className="font-mono">3</span>
+              <span>Breakdown Studio</span>
+            </div>
           </div>
 
-          <span className="text-zinc-300 dark:text-zinc-700">→</span>
-
-          <div
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-full font-medium ${
-              step === 2
-                ? "bg-violet-600 text-white"
-                : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400"
-            }`}
-          >
-            <span>2</span>
-            <span>Clarifications</span>
-          </div>
-
-          <span className="text-zinc-300 dark:text-zinc-700">→</span>
-
-          <div
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-full font-medium ${
-              step === 3
-                ? "bg-violet-600 text-white"
-                : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400"
-            }`}
-          >
-            <span>3</span>
-            <span>Breakdown Studio</span>
+          {/* Global Search, Theme Toggle, Notifications, User Menu */}
+          <div className="flex items-center gap-2.5">
+            <GlobalSearch workspaceId={workspaceId} sessionToken={sessionToken} />
+            <ThemeToggle />
+            <NotificationCenter sessionToken={sessionToken} />
+            <UserMenu user={sessionUser} />
           </div>
         </div>
-      </div>
+      </header>
 
-      {/* Global Error Banner */}
-      {error && (
-        <div className="p-4 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 text-sm flex items-start gap-3 shadow-sm">
-          <AlertCircle className="w-5 h-5 flex-shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
-          <div className="flex-1">
-            <div className="font-semibold">Something went wrong</div>
-            <div className="text-xs mt-0.5">{error}</div>
-          </div>
+      {/* 2. Main Studio 2-Column Workspace */}
+      <main className="w-full max-w-7xl px-4 sm:px-6 py-6 sm:py-8 flex flex-col lg:flex-row gap-6 flex-1 items-start">
+        {/* Left Workflow Sidebar (Steps + Guidance Tips) */}
+        <WorkflowSidebar
+          currentStep={step}
+          onStepClick={(targetStep) => {
+            if (targetStep < step) setStep(targetStep);
+          }}
+        />
+
+        {/* Right Document Workspace */}
+        <div className="flex-1 min-w-0 w-full flex flex-col gap-6">
+          {/* Global Error Banner */}
+          {error && (
+            <div className="p-4 rounded-xl border border-destructive/40 bg-destructive/10 text-foreground text-sm flex items-start gap-3 shadow-xs">
+              <AlertCircle className="w-5 h-5 flex-shrink-0 text-destructive mt-0.5" />
+              <div className="flex-1">
+                <div className="font-semibold text-xs text-foreground">Something went wrong</div>
+                <div className="text-xs text-muted-foreground mt-0.5">{error}</div>
+              </div>
+            </div>
+          )}
+
+          {/* Active Stage View */}
+          {step === 1 && (
+            <PrdInputHero
+              onAnalyze={handleAnalyze}
+              isLoading={loading}
+              initialText={prdText}
+            />
+          )}
+
+          {step === 2 && analysis && (
+            <ClarificationCards
+              key={`${analysis.detectedProjectTitle}-${analysis.questions.length}`}
+              projectTitle={analysis.detectedProjectTitle}
+              summary={analysis.summary}
+              questions={analysis.questions}
+              onGenerate={handleGenerate}
+              onBack={() => setStep(1)}
+              isLoading={loading}
+            />
+          )}
+
+          {step === 3 && breakdown && (
+            <BreakdownEditorStudio
+              initialData={breakdown}
+              onCommit={handleCommit}
+              onBack={() => setStep(2)}
+              isCommitting={committing}
+            />
+          )}
         </div>
-      )}
-
-      {/* Step Views */}
-      {step === 1 && (
-        <PrdInputHero
-          onAnalyze={handleAnalyze}
-          isLoading={loading}
-          initialText={prdText}
-        />
-      )}
-
-      {step === 2 && analysis && (
-        <ClarificationCards
-          key={`${analysis.detectedProjectTitle}-${analysis.questions.length}`}
-          projectTitle={analysis.detectedProjectTitle}
-          summary={analysis.summary}
-          questions={analysis.questions}
-          onGenerate={handleGenerate}
-          onBack={() => setStep(1)}
-          isLoading={loading}
-        />
-      )}
-
-      {step === 3 && breakdown && (
-        <BreakdownEditorStudio
-          initialData={breakdown}
-          onCommit={handleCommit}
-          onBack={() => setStep(2)}
-          isCommitting={committing}
-        />
-      )}
+      </main>
     </div>
   );
 }

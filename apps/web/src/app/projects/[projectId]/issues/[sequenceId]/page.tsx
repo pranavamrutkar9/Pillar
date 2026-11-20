@@ -9,7 +9,7 @@ import ActivityLog from "../../../../../components/ActivityLog";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-export default async function IssueDetailPage({ params }: { params: { projectId: string, sequenceId: string } }) {
+export default async function IssueDetailPage({ params }: { params: Promise<{ projectId: string, sequenceId: string }> }) {
   const { projectId, sequenceId } = await params;
   
   const project = await getProjectByIdAction(projectId);

@@ -2,6 +2,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { 
   ArrowRight, 
   GitBranch, 
@@ -33,10 +34,15 @@ export default async function LandingPage() {
       <header className="sticky top-0 z-50 w-full backdrop-blur-md bg-[#FAFAFA]/80 dark:bg-[#09090B]/80 border-b border-zinc-200/60 dark:border-zinc-800/60">
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5 group">
-            <div className="w-7 h-7 rounded-lg bg-zinc-900 dark:bg-zinc-100 flex items-center justify-center text-white dark:text-zinc-900 font-semibold text-sm tracking-tight transition-transform group-hover:scale-105">
-              <span className="font-mono">P</span>
-            </div>
-            <span className="text-base font-medium tracking-tight text-zinc-900 dark:text-zinc-100">
+            <Image
+              src="/logo.png"
+              alt="Pillar Logo"
+              width={26}
+              height={26}
+              className="w-6.5 h-6.5 object-contain dark:invert transition-transform group-hover:scale-105"
+              priority
+            />
+            <span className="text-base text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
               Pillar
             </span>
             <span className="text-[11px] font-mono font-medium px-1.5 py-0.5 rounded border border-zinc-200 dark:border-zinc-800 text-zinc-500 bg-zinc-100/60 dark:bg-zinc-900/60">
@@ -329,9 +335,13 @@ export default async function LandingPage() {
       <footer className="w-full border-t border-zinc-200/60 dark:border-zinc-800/60 bg-white/50 dark:bg-zinc-950/50">
         <div className="max-w-6xl mx-auto px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
           <div className="flex items-center gap-2">
-            <div className="w-4 h-4 rounded bg-zinc-900 dark:bg-zinc-100 flex items-center justify-center text-[10px] text-white dark:text-zinc-900 font-mono font-bold">
-              P
-            </div>
+            <Image
+              src="/logo.png"
+              alt="Pillar Logo"
+              width={16}
+              height={16}
+              className="w-4 h-4 object-contain dark:invert"
+            />
             <span className="font-medium text-zinc-700 dark:text-zinc-300">Pillar</span>
             <span>—</span>
             <span>Simple, subtle engineering management</span>

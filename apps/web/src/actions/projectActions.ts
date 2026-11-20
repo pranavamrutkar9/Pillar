@@ -34,6 +34,7 @@ export async function createProjectAction(
     throw new Error(data.error?.message || "Failed to create project");
   }
 
+  revalidatePath(`/workspaces/${workspaceId}`);
   revalidatePath(`/workspaces/${workspaceId}/projects`);
   return data.data;
 }

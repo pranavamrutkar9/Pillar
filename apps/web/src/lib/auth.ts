@@ -61,33 +61,42 @@ export const authOptions: NextAuthOptions = {
       // Credentials provider — user.id is already the db cuid from authorize()
       if (account?.provider === "credentials" && user) {
         token.sub = user.id;
+        return token;
       }
       
-      // initial sign in
-      if (account?.provider === "github" && profile && user) {
+      const isGithub = account?.provider === "github";
+      const isNumericGithubId = token.sub && /^\d+$/.test(token.sub);
+
+      // On initial GitHub sign in OR if token.sub is currently a numeric GitHub ID (heals existing sessions)
+      if (isGithub || isNumericGithubId) {
         try {
           const apiUrl = process.env.API_URL || 'http://localhost:4000';
-          const res = await fetch(`${apiUrl}/api/auth/signin`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              email: user.email,
-              username: user.name || (profile as any).login,
-              avatarUrl: user.image,
-              githubId: (profile as any).id?.toString(),
-              githubUsername: (profile as any).login,
-            }),
-          });
-          
-          if (res.ok) {
-            const json = await res.json();
-            const userData = json.data || json.user;
-            // Set the token.sub to the database cuid(), NOT the github ID
-            token.sub = userData.id;
-          } else {
-            console.error('Failed to upsert user on backend', await res.text());
+          const email = user?.email || token.email;
+          if (email) {
+            const res = await fetch(`${apiUrl}/api/auth/signin`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                email,
+                username: user?.name || token.name || (profile as any)?.login,
+                avatarUrl: user?.image || token.picture,
+                githubId: (profile as any)?.id?.toString() || (isNumericGithubId ? token.sub : undefined),
+                githubUsername: (profile as any)?.login,
+              }),
+            });
+            
+            if (res.ok) {
+              const json = await res.json();
+              const userData = json.data || json.user;
+              // Set token.sub to the database cuid()
+              if (userData?.id) {
+                token.sub = userData.id;
+              }
+            } else {
+              console.error('Failed to upsert user on backend', await res.text());
+            }
           }
         } catch (error) {
           console.error('Error in jwt callback:', error);

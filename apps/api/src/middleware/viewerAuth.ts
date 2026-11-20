@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { getToken } from 'next-auth/jwt';
 import { prisma } from '../db/client.js';
+import { resolveDbUserId } from './requireAuth.js';
 
 declare global {
   namespace Express {
@@ -25,7 +26,8 @@ export const viewerAuth = async (req: Request, res: Response, next: NextFunction
     });
 
     if (token && token.sub) {
-      req.user = { id: token.sub };
+      const userId = await resolveDbUserId(token as any);
+      req.user = { id: userId || token.sub };
       return next();
     }
 

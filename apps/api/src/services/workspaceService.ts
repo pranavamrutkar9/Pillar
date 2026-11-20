@@ -77,6 +77,12 @@ export const workspaceService = {
         members: {
           where: { userId },
           select: { role: true }
+        },
+        _count: {
+          select: {
+            projects: true,
+            members: true,
+          }
         }
       },
       orderBy: {

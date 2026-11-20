@@ -79,17 +79,17 @@ export default function ClarificationCards({
   };
 
   return (
-    <div className="space-y-6 max-w-3xl mx-auto">
+    <div className="flex flex-col gap-6 w-full">
       {/* Title & Context Banner */}
-      <div className="p-6 rounded-2xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-950 space-y-1.5 shadow-xs">
-        <div className="flex items-center gap-1.5 text-xs font-mono text-zinc-400">
+      <div className="p-5 sm:p-6 rounded-xl border border-border bg-card space-y-2 shadow-xs">
+        <div className="flex items-center gap-1.5 text-xs font-mono font-semibold text-primary">
           <HelpCircle className="w-3.5 h-3.5" />
           <span>STAGE 02 · ARCHITECTURAL CLARIFICATIONS</span>
         </div>
-        <h2 className="text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
+        <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
           {projectTitle}
         </h2>
-        <p className="text-xs text-zinc-500 leading-relaxed">
+        <p className="text-xs text-muted-foreground leading-relaxed">
           {summary} Confirm these technical decisions to produce well-scoped issues.
         </p>
       </div>
@@ -98,21 +98,23 @@ export default function ClarificationCards({
         {questions.map((q, idx) => (
           <div
             key={q.id}
-            className="p-5 rounded-2xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-950 shadow-2xs space-y-2.5"
+            className="p-5 rounded-xl border border-border bg-card shadow-xs space-y-3"
           >
             <div>
-              <span className="text-[10px] font-mono uppercase text-zinc-400">Question {idx + 1} of {questions.length}</span>
-              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5">
+              <span className="text-[10px] font-mono uppercase text-muted-foreground font-semibold">
+                Question {idx + 1} of {questions.length}
+              </span>
+              <h3 className="text-sm font-semibold text-foreground mt-0.5">
                 {q.question}
               </h3>
             </div>
 
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-muted-foreground">
               {q.context}
             </p>
 
             {/* Options List */}
-            <div className="space-y-1.5 pt-1">
+            <div className="space-y-2 pt-1">
               {q.options.map((option) => {
                 const isSelected = answers[q.id] === option;
                 const isRecommended = q.recommendedOption === option;
@@ -122,26 +124,26 @@ export default function ClarificationCards({
                     key={option}
                     type="button"
                     onClick={() => handleSelectOption(q.id, option)}
-                    className={`w-full text-left p-3 rounded-xl border text-xs flex items-center justify-between transition-colors ${
+                    className={`w-full text-left p-3 rounded-lg border text-xs flex items-center justify-between transition-all cursor-pointer ${
                       isSelected
-                        ? "border-zinc-900 dark:border-zinc-100 bg-zinc-50 dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 font-medium"
-                        : "border-zinc-200/70 dark:border-zinc-800/70 bg-white dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-700"
+                        ? "border-primary bg-primary/10 text-foreground font-medium ring-1 ring-primary/20"
+                        : "border-border bg-card text-muted-foreground hover:bg-muted/40 hover:text-foreground"
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
                       <div
                         className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
                           isSelected
-                            ? "border-zinc-900 bg-zinc-900 dark:border-zinc-100 dark:bg-zinc-100"
-                            : "border-zinc-300 dark:border-zinc-700"
+                            ? "border-primary bg-primary"
+                            : "border-border bg-muted/20"
                         }`}
                       >
-                        {isSelected && <div className="w-1 h-1 bg-white dark:bg-zinc-900 rounded-full" />}
+                        {isSelected && <div className="w-1 h-1 bg-primary-foreground rounded-full" />}
                       </div>
                       <span>{option}</span>
                     </div>
                     {isRecommended && (
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-900/40 flex items-center gap-1">
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 flex items-center gap-1 font-semibold">
                         <CheckCircle2 className="w-2.5 h-2.5" />
                         Recommended
                       </span>
@@ -157,7 +159,7 @@ export default function ClarificationCards({
                   placeholder="Or provide a custom technical choice..."
                   value={customAnswers[q.id] || ""}
                   onChange={(e) => handleCustomChange(q.id, e.target.value)}
-                  className="w-full px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-xs text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:focus:ring-zinc-600 transition-colors"
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-input/40 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
                 />
               </div>
             </div>
@@ -170,7 +172,7 @@ export default function ClarificationCards({
             type="button"
             onClick={onBack}
             disabled={isLoading}
-            className="inline-flex items-center gap-1.5 text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card/60 hover:bg-muted text-xs font-medium text-muted-foreground hover:text-foreground transition-all cursor-pointer shadow-2xs self-start sm:self-auto"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to PRD</span>
@@ -181,16 +183,16 @@ export default function ClarificationCards({
               type="button"
               onClick={handleProceedWithDefaults}
               disabled={isLoading}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-300 transition-colors shadow-2xs"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium text-foreground transition-colors shadow-2xs cursor-pointer"
             >
-              <FastForward className="w-3 h-3" />
+              <FastForward className="w-3 h-3 text-muted-foreground" />
               <span>Use Recommendations</span>
             </button>
 
             <button
               type="submit"
               disabled={isLoading}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 text-white font-medium text-xs shadow-xs transition-colors"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:opacity-90 active:scale-[0.98] disabled:opacity-50 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
             >
               {isLoading ? (
                 <>

@@ -20,6 +20,8 @@ export const standupQueue = new Queue("standup-generation", { connection });
 standupQueue.add("hourly-standup-trigger", {}, {
   repeat: { pattern: "0 * * * *" },
   jobId: "hourly-standup-trigger-job", // Prevent duplicates
+  attempts: 3,
+  backoff: { type: "exponential", delay: 5000 },
 });
 
 // Worker to process the generation
