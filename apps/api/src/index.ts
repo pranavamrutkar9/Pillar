@@ -2,7 +2,7 @@ import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
 // For local dev with local Redis, workers run inside the same process.
-if (process.env.DISABLE_WORKER !== 'true') {
+if (process.env.DISABLE_REDIS !== 'true' && process.env.DISABLE_WORKER !== 'true') {
   import('./workers/index.js');
 }
 import authRouter from './routes/auth.js'

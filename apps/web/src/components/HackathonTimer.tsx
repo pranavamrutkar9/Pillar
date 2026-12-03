@@ -26,7 +26,7 @@ export default function HackathonTimer({ deadline }: { deadline: string }) {
 
   if (timeLeft.total <= 0) {
     return (
-      <div className="inline-flex items-center gap-1.5 text-xs font-mono text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 px-2.5 py-1 rounded-lg border border-red-200/60 dark:border-red-900/40">
+      <div className="inline-flex items-center gap-1.5 text-xs font-mono text-destructive bg-destructive/10 px-2.5 py-1 rounded-lg border border-destructive/25">
         <span>Deadline Reached</span>
       </div>
     );
@@ -37,15 +37,15 @@ export default function HackathonTimer({ deadline }: { deadline: string }) {
   return (
     <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono border transition-colors ${
       isCrunchMode 
-        ? 'text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/40'
-        : 'text-zinc-700 dark:text-zinc-300 bg-zinc-50 dark:bg-zinc-900 border-zinc-200/80 dark:border-zinc-800/80'
+        ? 'text-amber-500 bg-amber-500/10 border-amber-500/25'
+        : 'text-foreground bg-muted/60 border-border'
     }`}>
       {isCrunchMode ? (
         <Flame className="w-3.5 h-3.5 text-amber-500 animate-pulse" />
       ) : (
-        <Clock className="w-3.5 h-3.5 text-zinc-400" />
+        <Clock className="w-3.5 h-3.5 text-muted-foreground" />
       )}
-      <span className="font-sans font-medium text-[11px] text-zinc-500">
+      <span className="font-sans font-medium text-[11px] text-muted-foreground">
         {isCrunchMode ? 'Crunch:' : 'Remaining:'}
       </span>
       <span className="tabular-nums font-semibold">

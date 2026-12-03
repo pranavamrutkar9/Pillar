@@ -3,15 +3,45 @@ import { cookies } from "next/headers";
 import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import Image from "next/image";
-import ClientStandupFeed from "../../../../components/ClientStandupFeed";
+import { TeamStandupsView } from "@/components/standups/TeamStandupsView";
+import PillarLogo from "@/components/PillarLogo";
+import { ArrowLeft, Building2 } from "lucide-react";
 
-export default async function StandupsPage(props: { params: Promise<{ workspaceId: string }> }) {
+export async function generateMetadata(props: { params: Promise<{ workspaceId: string }> }) {
+  const params = await props.params;
+  return {
+    title: `Team Standups | Pillar`,
+    description: "AI-generated daily async updates from your engineering team.",
+  };
+}
+
+async function getWorkspace(workspaceId: string, sessionToken: string | undefined) {
+  const apiUrl = process.env.API_URL || "http://localhost:4000";
+  try {
+    const res = await fetch(`${apiUrl}/api/workspaces/${workspaceId}`, {
+      headers: { ...(sessionToken && { Authorization: `Bearer ${sessionToken}` }) },
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return data.data;
+    } else if (res.status === 404 || res.status === 403) {
+      return null;
+    }
+  } catch (err) {
+    console.error("Failed to fetch workspace:", err);
+  }
+  return null;
+}
+
+export default async function StandupsPage(props: {
+  params: Promise<{ workspaceId: string }>;
+}) {
   const { workspaceId } = await props.params;
   const session = await getServerSession(authOptions);
 
   if (!session) {
-    redirect("/");
+    redirect("/auth");
   }
 
   const cookieStore = await cookies();
@@ -19,42 +49,37 @@ export default async function StandupsPage(props: { params: Promise<{ workspaceI
     cookieStore.get("next-auth.session-token")?.value ||
     cookieStore.get("__Secure-next-auth.session-token")?.value;
 
-  return (
-    <div className="flex flex-col flex-1 items-center bg-zinc-50 font-sans dark:bg-black min-h-screen py-16">
-      <main className="w-full max-w-5xl px-8 flex flex-col gap-12">
-        <div className="flex justify-between items-center w-full pb-8 border-b border-zinc-200 dark:border-zinc-800">
-          <div className="flex items-center gap-3">
-            <Link href="/workspaces" className="flex items-center gap-2 pr-3 border-r border-zinc-200 dark:border-zinc-800 group hover:opacity-85 transition-opacity">
-              <Image
-                src="/logo.png"
-                alt="Pillar Logo"
-                width={24}
-                height={24}
-                className="w-6 h-6 object-contain dark:invert"
-              />
-              <span className="text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-                Pillar
-              </span>
-            </Link>
-            <div className="flex flex-col gap-1">
-              <h1 className="text-2xl font-semibold tracking-tight text-black dark:text-zinc-50">
-                Team Standups
-              </h1>
-              <p className="text-xs text-zinc-500">
-                AI-generated daily async updates.
-              </p>
-            </div>
+  const workspace = await getWorkspace(workspaceId, sessionToken);
+
+  if (!workspace) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-screen bg-background text-foreground p-6 transition-colors">
+        <div className="w-full max-w-md p-6 rounded-2xl border border-border bg-card shadow-lg flex flex-col items-center text-center">
+          <PillarLogo href="/workspaces" size={26} className="mb-4" />
+          <div className="w-10 h-10 rounded-full border border-border bg-muted/50 flex items-center justify-center text-muted-foreground mb-3">
+            <Building2 className="w-5 h-5" />
           </div>
+          <h1 className="text-lg font-bold text-foreground mb-1">Workspace Not Found</h1>
+          <p className="text-xs text-muted-foreground mb-6 max-w-xs">
+            This workspace might have been deleted, or you do not have permission to view it.
+          </p>
           <Link
-            href={`/workspaces/${workspaceId}`}
-            className="text-sm font-medium text-zinc-500 hover:text-black dark:hover:text-white transition-colors"
+            href="/workspaces"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity shadow-xs cursor-pointer"
           >
-            ← Back to Dashboard
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Return to Workspaces</span>
           </Link>
         </div>
+      </div>
+    );
+  }
 
-        <ClientStandupFeed workspaceId={workspaceId} sessionToken={sessionToken || ""} />
-      </main>
-    </div>
+  return (
+    <TeamStandupsView
+      workspace={workspace}
+      sessionUser={session.user}
+      sessionToken={sessionToken || ""}
+    />
   );
 }

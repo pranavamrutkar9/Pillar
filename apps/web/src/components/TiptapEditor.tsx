@@ -28,7 +28,7 @@ export default function TiptapEditor({ value, onChange, editable = true }: Tipta
     },
     editorProps: {
       attributes: {
-        class: 'prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-[120px] p-3 text-xs leading-relaxed text-zinc-900 dark:text-zinc-100',
+        class: 'prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-[120px] p-3 text-xs leading-relaxed text-foreground',
       },
     },
   });
@@ -47,16 +47,16 @@ export default function TiptapEditor({ value, onChange, editable = true }: Tipta
   }
 
   return (
-    <div className={`rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 overflow-hidden bg-white dark:bg-zinc-950 ${!editable ? 'opacity-85' : ''}`}>
+    <div className={`rounded-xl border border-border overflow-hidden bg-card ${!editable ? 'opacity-90' : ''}`}>
       {editable && (
-        <div className="flex items-center gap-1 p-1.5 border-b border-zinc-100 dark:border-zinc-900 bg-zinc-50/70 dark:bg-zinc-900/40">
+        <div className="flex items-center gap-1 p-1.5 border-b border-border bg-muted/30">
           <button
             type="button"
             onClick={() => editor.chain().focus().toggleBold().run()}
-            className={`p-1.5 rounded-md text-xs transition-colors ${
+            className={`p-1.5 rounded-md text-xs transition-colors cursor-pointer ${
               editor.isActive('bold') 
-                ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100' 
-                : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                ? 'bg-primary/15 text-primary' 
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
             }`}
             title="Bold"
           >
@@ -65,10 +65,10 @@ export default function TiptapEditor({ value, onChange, editable = true }: Tipta
           <button
             type="button"
             onClick={() => editor.chain().focus().toggleItalic().run()}
-            className={`p-1.5 rounded-md text-xs transition-colors ${
+            className={`p-1.5 rounded-md text-xs transition-colors cursor-pointer ${
               editor.isActive('italic') 
-                ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100' 
-                : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                ? 'bg-primary/15 text-primary' 
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
             }`}
             title="Italic"
           >
@@ -77,10 +77,10 @@ export default function TiptapEditor({ value, onChange, editable = true }: Tipta
           <button
             type="button"
             onClick={() => editor.chain().focus().toggleCode().run()}
-            className={`p-1.5 rounded-md text-xs transition-colors ${
+            className={`p-1.5 rounded-md text-xs transition-colors cursor-pointer ${
               editor.isActive('code') 
-                ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100' 
-                : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                ? 'bg-primary/15 text-primary' 
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
             }`}
             title="Code"
           >
@@ -89,10 +89,10 @@ export default function TiptapEditor({ value, onChange, editable = true }: Tipta
           <button
             type="button"
             onClick={() => editor.chain().focus().toggleBulletList().run()}
-            className={`p-1.5 rounded-md text-xs transition-colors ${
+            className={`p-1.5 rounded-md text-xs transition-colors cursor-pointer ${
               editor.isActive('bulletList') 
-                ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100' 
-                : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                ? 'bg-primary/15 text-primary' 
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
             }`}
             title="Bullet List"
           >

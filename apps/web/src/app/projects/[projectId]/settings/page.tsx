@@ -1,18 +1,77 @@
-import { getProjectByIdAction } from "../../../../actions/projectActions";
-import ProjectSettings from "../../../../components/ProjectSettings";
-import Link from "next/link";
 import { notFound } from "next/navigation";
+import { getServerSession } from "next-auth/next";
+import { authOptions } from "../../../../lib/auth";
+import { getProjectByIdAction } from "../../../../actions/projectActions";
+import { getProjectSharesAction } from "../../../../actions/shareActions";
+import { getProjectPullRequestsAction } from "../../../../actions/githubActions";
+import ProjectSettings from "../../../../components/ProjectSettings";
+import {
+  normalizeSettingsTab,
+  resolveSettingsPermissions,
+  SettingsProjectContext,
+  SettingsPullRequestRecord,
+  SettingsRouteFeedback,
+  SettingsShareRecord,
+} from "../../../../components/settings/SettingsShared";
 
-export default async function SettingsPage({ params }: { params: Promise<{ projectId: string }> }) {
-  const { projectId } = await params;
-  
-  const project = await getProjectByIdAction(projectId);
+export const metadata = {
+  title: "Settings | Pillar",
+};
+
+interface SessionLike {
+  user?: {
+    id?: string;
+    email?: string | null;
+    name?: string | null;
+  };
+}
+
+export default async function SettingsPage(props: {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<{ tab?: string; viewerToken?: string }>;
+}) {
+  const { projectId } = await props.params;
+  const { tab, viewerToken } = await props.searchParams;
+  const session = (await getServerSession(authOptions)) as SessionLike | null;
+
+  const project = (await getProjectByIdAction(
+    projectId,
+    viewerToken
+  )) as SettingsProjectContext | null;
   if (!project) notFound();
 
-  return (
-    <div className="max-w-4xl space-y-8">
+  if (!session?.user) {
+    const issuesHref = viewerToken
+      ? `/projects/${projectId}/issues?viewerToken=${encodeURIComponent(viewerToken)}`
+      : `/projects/${projectId}/issues`;
+    return <SettingsRouteFeedback backHref={issuesHref} backLabel="Back to Issues" />;
+  }
 
-      <ProjectSettings project={project} />
-    </div>
+  const permissions = resolveSettingsPermissions(project, session.user);
+  const initialTab = normalizeSettingsTab(tab);
+
+  const [initialShares, initialPullRequests] = await Promise.all([
+    permissions.isWorkspaceAdmin
+      ? getProjectSharesAction(project.workspaceId, project.id)
+          .then((data) => (Array.isArray(data) ? (data as SettingsShareRecord[]) : []))
+          .catch(() => [] as SettingsShareRecord[])
+      : Promise.resolve([] as SettingsShareRecord[]),
+    project.githubRepositoryId
+      ? getProjectPullRequestsAction(project.id)
+          .then((res) =>
+            Array.isArray(res?.data) ? (res.data as SettingsPullRequestRecord[]) : []
+          )
+          .catch(() => [] as SettingsPullRequestRecord[])
+      : Promise.resolve([] as SettingsPullRequestRecord[]),
+  ]);
+
+  return (
+    <ProjectSettings
+      project={project}
+      initialShares={initialShares}
+      initialPullRequests={initialPullRequests}
+      permissions={permissions}
+      initialTab={initialTab}
+    />
   );
 }

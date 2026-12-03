@@ -20,12 +20,14 @@ export function ProjectStoreProvider({
   initialIssues,
   currentUser,
   isViewer,
+  scopedModuleId,
   children 
 }: { 
   project: any, 
   initialIssues: any[],
   currentUser?: any,
   isViewer?: boolean,
+  scopedModuleId?: string,
   children: React.ReactNode 
 }) {
   const [issues, setIssues] = useState(initialIssues);
@@ -73,8 +75,11 @@ export function ProjectStoreProvider({
     socket.on('issue.updated', (data) => {
       console.log('Realtime issue update:', data);
       
-      setIssues(current => 
-        current.map(issue => {
+      setIssues(current => {
+        if (scopedModuleId && data.changes?.moduleId !== undefined && data.changes.moduleId !== scopedModuleId) {
+          return current.filter(issue => issue.id !== data.issueId);
+        }
+        return current.map(issue => {
           if (issue.id === data.issueId) {
             return {
               ...issue,
@@ -83,8 +88,8 @@ export function ProjectStoreProvider({
             };
           }
           return issue;
-        })
-      );
+        });
+      });
     });
 
     socket.on('issue.moved', (data) => {
@@ -106,6 +111,7 @@ export function ProjectStoreProvider({
     socket.on('issue.created', (data) => {
       console.log('Realtime issue created:', data);
       if (data.issue) {
+        if (scopedModuleId && data.issue.moduleId !== scopedModuleId) return;
         setIssues(current => {
           if (current.find(i => i.id === data.issue.id)) return current;
           return [
@@ -122,7 +128,7 @@ export function ProjectStoreProvider({
     return () => {
       socket.disconnect();
     };
-  }, [project.id, project.issueStatuses, currentUser]);
+  }, [project.id, project.issueStatuses, currentUser, scopedModuleId]);
   
   const updateIssueStatusAndPosition = useCallback(async (issueId: string, newStatusId: string, position: number) => {
     const previousIssues = [...issues];

@@ -43,7 +43,7 @@ export async function getCycleByIdAction(projectId: string, cycleId: string) {
   return data.success ? data.data : null;
 }
 
-export async function createCycleAction(projectId: string, payload: { name: string; description?: string; startsAt: string; endsAt: string }) {
+export async function createCycleAction(projectId: string, payload: { name: string; description?: string; startsAt: string; endsAt: string; issueIds?: string[] }) {
   const apiUrl = process.env.API_URL || 'http://localhost:4000';
   const headers = await getApiHeaders();
   

@@ -26,7 +26,7 @@ export default async function IssuesPage(props: { params: Promise<{ projectId: s
   const isViewer = !!viewerToken && !session?.user;
 
   return (
-    <div className="w-full">
+    <div className="w-full h-full flex flex-col flex-1 min-h-0">
       <ProjectStoreProvider project={project} initialIssues={issues} currentUser={session?.user} isViewer={isViewer}>
         <ClientIssuesPage 
           cycles={cycles} 

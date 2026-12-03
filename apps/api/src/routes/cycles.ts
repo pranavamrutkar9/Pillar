@@ -12,7 +12,8 @@ const createCycleSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
   startsAt: z.string().datetime(),
-  endsAt: z.string().datetime()
+  endsAt: z.string().datetime(),
+  issueIds: z.array(z.string()).optional()
 });
 
 const updateCycleSchema = z.object({
@@ -46,13 +47,15 @@ router.post('/', requireAuth, requireProjectMember, asyncHandler(async (req, res
 }));
 
 router.get('/:cycleId', requireAuth, requireProjectMember, asyncHandler(async (req, res) => {
-  const { projectId, cycleId } = req.params;
+  const projectId = req.params.projectId as string;
+  const cycleId = req.params.cycleId as string;
   const cycle = await cycleService.getCycleById(cycleId, projectId);
   return successResponse(res, cycle);
 }));
 
 router.patch('/:cycleId', requireAuth, requireProjectMember, asyncHandler(async (req, res) => {
-  const { projectId, cycleId } = req.params;
+  const projectId = req.params.projectId as string;
+  const cycleId = req.params.cycleId as string;
   const actorId = req.user!.id;
   
   const parsed = updateCycleSchema.parse(req.body);
@@ -65,28 +68,32 @@ router.patch('/:cycleId', requireAuth, requireProjectMember, asyncHandler(async 
 }));
 
 router.delete('/:cycleId', requireAuth, requireProjectMember, asyncHandler(async (req, res) => {
-  const { projectId, cycleId } = req.params;
+  const projectId = req.params.projectId as string;
+  const cycleId = req.params.cycleId as string;
   const actorId = req.user!.id;
   await cycleService.deleteCycle(cycleId, projectId, actorId);
   return successResponse(res, { success: true });
 }));
 
 router.post('/:cycleId/start', requireAuth, requireProjectMember, asyncHandler(async (req, res) => {
-  const { projectId, cycleId } = req.params;
+  const projectId = req.params.projectId as string;
+  const cycleId = req.params.cycleId as string;
   const actorId = req.user!.id;
   const cycle = await cycleService.startCycle(cycleId, projectId, actorId);
   return successResponse(res, cycle);
 }));
 
 router.post('/:cycleId/complete', requireAuth, requireProjectMember, asyncHandler(async (req, res) => {
-  const { projectId, cycleId } = req.params;
+  const projectId = req.params.projectId as string;
+  const cycleId = req.params.cycleId as string;
   const actorId = req.user!.id;
   const cycle = await cycleService.completeCycle(cycleId, projectId, actorId);
   return successResponse(res, cycle);
 }));
 
 router.get('/:cycleId/analytics', requireAuth, requireProjectMember, asyncHandler(async (req, res) => {
-  const { projectId, cycleId } = req.params;
+  const projectId = req.params.projectId as string;
+  const cycleId = req.params.cycleId as string;
   const summary = await cycleAnalyticsService.getCycleSummary(cycleId, projectId);
   const burndown = await cycleAnalyticsService.getCycleBurndown(cycleId, projectId);
   return successResponse(res, { summary, burndown });

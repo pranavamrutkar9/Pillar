@@ -1,36 +1,82 @@
 "use client";
 
-import { useState } from "react";
-import { updateAdrStatusAction, supersedeAdrAction } from "../actions/adrActions";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { format } from "date-fns";
 import { useRouter } from "next/navigation";
-import { 
-  ArrowLeft, 
-  Check, 
-  X, 
-  RefreshCw, 
-  Calendar, 
-  User, 
-  BookOpen,
-  AlertCircle
+import { format } from "date-fns";
+import {
+  AlertCircle,
+  Archive,
+  ArrowLeft,
+  ArrowUpRight,
+  Check,
+  GitPullRequest,
+  Layers,
+  Loader2,
+  RefreshCw,
 } from "lucide-react";
+import { supersedeAdrAction, updateAdrStatusAction } from "../actions/adrActions";
+import {
+  AdrDetailRecord,
+  AdrProjectContext,
+  AdrStatus,
+  AdrStatusBadge,
+  AdrSummary,
+  formatAdrShortId,
+} from "./AdrShared";
 
-export default function ClientAdrDetail({ project, adr, allAdrs, isViewer }: { project: any, adr: any, allAdrs?: any[], isViewer: boolean }) {
+interface ClientAdrDetailProps {
+  project: AdrProjectContext;
+  adr: AdrDetailRecord;
+  allAdrs?: AdrSummary[];
+  canManage: boolean;
+}
+
+const STATUS_DESCRIPTIONS: Record<AdrStatus, string> = {
+  PROPOSED: "Awaiting acceptance by the team.",
+  ACCEPTED: "Active standard for this project.",
+  DEPRECATED: "Retired decision; kept for historical context.",
+  SUPERSEDED: "Replaced by a newer accepted ADR.",
+};
+
+export default function ClientAdrDetail({
+  project,
+  adr,
+  allAdrs = [],
+  canManage,
+}: ClientAdrDetailProps) {
+  const router = useRouter();
   const [isUpdating, setIsUpdating] = useState(false);
   const [showSupersede, setShowSupersede] = useState(false);
   const [replacementId, setReplacementId] = useState("");
   const [error, setError] = useState("");
-  const router = useRouter();
 
-  const handleStatusChange = async (status: string) => {
+  const isProposed = adr.status === "PROPOSED";
+  const isAccepted = adr.status === "ACCEPTED";
+  const isSuperseded = adr.status === "SUPERSEDED";
+
+  const shortId = formatAdrShortId(adr.id);
+  const projectSlug = project.slug || "PRJ";
+
+  const supersedingCandidates = useMemo(
+    () => allAdrs.filter((a) => a.status === "ACCEPTED" && a.id !== adr.id),
+    [allAdrs, adr.id]
+  );
+
+  const handleStatusChange = async (newStatus: "ACCEPTED" | "DEPRECATED") => {
+    if (isUpdating) return;
+    setIsUpdating(true);
+    setError("");
     try {
-      setIsUpdating(true);
-      setError("");
-      await updateAdrStatusAction(project.id, adr.id, status);
+      await updateAdrStatusAction(project.id, adr.id, newStatus);
       router.refresh();
-    } catch (err: any) {
-      setError(err.message || "Failed to update status");
+    } catch (err: unknown) {
+      const raw = err instanceof Error ? err.message : "";
+      setError(
+        raw && !/internal server error|econnrefused|fetch failed/i.test(raw)
+          ? raw
+          : "Unable to update ADR status right now. Please try again."
+      );
     } finally {
       setIsUpdating(false);
     }
@@ -38,212 +84,439 @@ export default function ClientAdrDetail({ project, adr, allAdrs, isViewer }: { p
 
   const handleSupersede = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isUpdating || !replacementId) return;
+    setIsUpdating(true);
+    setError("");
     try {
-      setIsUpdating(true);
-      setError("");
       await supersedeAdrAction(project.id, adr.id, replacementId);
       setShowSupersede(false);
+      setReplacementId("");
       router.refresh();
-    } catch (err: any) {
-      setError(err.message || "Failed to supersede ADR");
+    } catch (err: unknown) {
+      const raw = err instanceof Error ? err.message : "";
+      setError(
+        raw && !/internal server error|econnrefused|fetch failed/i.test(raw)
+          ? raw
+          : "Unable to supersede ADR right now. Please try again."
+      );
     } finally {
       setIsUpdating(false);
     }
   };
 
-  const isAccepted = adr.status === "ACCEPTED";
-  const isProposed = adr.status === "PROPOSED";
-  const isDeprecated = adr.status === "DEPRECATED";
-  const isSuperseded = adr.status === "SUPERSEDED";
+  const formatDate = (value: string | undefined) => {
+    if (!value) return "—";
+    try {
+      return format(new Date(value), "MMM d, yyyy");
+    } catch {
+      return "—";
+    }
+  };
+
+  const linkedModules = adr.modules || [];
+  const linkedIssues = adr.issues || [];
+  const linkedPullRequests = adr.pullRequests || [];
+  const supersededRecords = adr.supersedes || [];
+  const hasAnyRelation =
+    Boolean(adr.supersededBy) ||
+    supersededRecords.length > 0 ||
+    linkedModules.length > 0 ||
+    linkedIssues.length > 0 ||
+    linkedPullRequests.length > 0;
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      
-      {/* Back button */}
-      <div>
-        <Link 
-          href={`/projects/${project.id}/adrs`} 
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to ADRs</span>
-        </Link>
+    <div className="w-full max-w-6xl mx-auto pb-10 space-y-5">
+      {/* Top Breadcrumb Bar */}
+      <div className="flex items-center justify-between gap-3 border-b border-border/60 pb-3">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground min-w-0">
+          <Link
+            href={`/projects/${project.id}/adrs`}
+            className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground transition-colors font-medium shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>ADRs</span>
+          </Link>
+          <span className="text-border select-none">/</span>
+          <span
+            title={adr.id}
+            className="font-mono text-[11px] text-muted-foreground truncate"
+          >
+            {shortId}
+          </span>
+        </div>
+
+        <AdrStatusBadge status={adr.status} />
       </div>
 
       {error && (
-        <div className="p-3 bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 border border-red-200/60 dark:border-red-900/40 rounded-xl text-xs flex items-center gap-2">
+        <div
+          role="alert"
+          className="p-3 bg-destructive/10 text-destructive border border-destructive/30 rounded-lg text-xs flex items-center gap-2"
+        >
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
-      {/* Main Document Card */}
-      <div className="bg-white dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl shadow-xs overflow-hidden">
-        
-        {/* Document Header */}
-        <div className="p-6 sm:p-8 border-b border-zinc-100 dark:border-zinc-900">
-          <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2.5 mb-2.5">
-                <span className={`text-[10px] font-mono px-2 py-0.5 rounded border uppercase ${
-                  isAccepted ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300 border-emerald-200/60 dark:border-emerald-900/40' :
-                  isProposed ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/30 dark:text-sky-300 border-sky-200/60 dark:border-sky-900/40' :
-                  isDeprecated ? 'bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-300 border-red-200/60 dark:border-red-900/40' :
-                  'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 border-zinc-200/60'
-                }`}>
-                  {adr.status}
-                </span>
-                <span className="text-zinc-400 text-xs font-mono">
-                  {format(new Date(adr.createdAt), "MMMM d, yyyy")}
-                </span>
-              </div>
-
-              <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 mb-2">
-                {adr.title}
-              </h1>
-              
-              <p className="text-xs text-zinc-500">
-                Authored by <span className="font-medium text-zinc-700 dark:text-zinc-300">{adr.author?.username || adr.author?.email || 'Engineering Team'}</span>
-              </p>
+      {/* Two-Column Editorial Document + Metadata Rail */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px] gap-8 lg:gap-10 items-start">
+        {/* Left Main Document Canvas (flat, readable, zero nested boxes) */}
+        <article className="min-w-0 space-y-7">
+          <header className="space-y-2.5">
+            <h1 className="text-2xl sm:text-[26px] font-semibold tracking-tight text-foreground leading-snug break-words">
+              {adr.title}
+            </h1>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span>{adr.author?.username || "Unknown"}</span>
+              <span className="text-border">·</span>
+              <span>Created {formatDate(adr.createdAt)}</span>
+              {adr.updatedAt && adr.updatedAt !== adr.createdAt && (
+                <>
+                  <span className="text-border">·</span>
+                  <span>Updated {formatDate(adr.updatedAt)}</span>
+                </>
+              )}
             </div>
+          </header>
 
-            {!isViewer && (
-              <div className="flex items-center gap-2 shrink-0">
-                {isProposed && (
-                  <>
-                    <button 
-                      onClick={() => handleStatusChange("ACCEPTED")}
-                      disabled={isUpdating}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-medium transition-colors shadow-2xs disabled:opacity-50"
-                    >
-                      <Check className="w-3.5 h-3.5" /> Accept
-                    </button>
-                    <button 
-                      onClick={() => handleStatusChange("DEPRECATED")}
-                      disabled={isUpdating}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 rounded-lg text-xs font-medium transition-colors disabled:opacity-50"
-                    >
-                      <X className="w-3.5 h-3.5" /> Reject
-                    </button>
-                  </>
-                )}
-                {isAccepted && (
-                  <>
-                    <button 
-                      onClick={() => setShowSupersede(!showSupersede)}
-                      disabled={isUpdating}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-900 rounded-lg text-xs font-medium transition-colors disabled:opacity-50"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" /> Supersede
-                    </button>
-                    <button 
-                      onClick={() => handleStatusChange("DEPRECATED")}
-                      disabled={isUpdating}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-zinc-500 hover:text-red-600 rounded-lg text-xs font-medium transition-colors disabled:opacity-50"
-                    >
-                      Deprecate
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Supersede Drawer */}
-        {showSupersede && (
-          <div className="p-5 bg-zinc-50/70 dark:bg-zinc-900/40 border-b border-zinc-100 dark:border-zinc-900">
-            <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 mb-1">Supersede this ADR</h3>
-            <p className="text-xs text-zinc-500 mb-3">Select the active ADR that replaces and updates this architectural decision.</p>
-            <form onSubmit={handleSupersede} className="flex flex-col sm:flex-row gap-2">
-              <select 
-                required
-                value={replacementId}
-                onChange={(e) => setReplacementId(e.target.value)}
-                className="flex-1 px-3 py-1.5 text-xs border border-zinc-200 dark:border-zinc-800 rounded-lg bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:focus:ring-zinc-600 transition-colors"
-              >
-                <option value="">-- Select an accepted ADR --</option>
-                {allAdrs?.filter(a => a.status === 'ACCEPTED' && a.id !== adr.id).map(a => (
-                  <option key={a.id} value={a.id}>{a.title}</option>
-                ))}
-              </select>
-              <button 
-                type="submit"
-                disabled={isUpdating || !replacementId}
-                className="px-4 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors shadow-xs disabled:opacity-50"
-              >
-                Confirm
-              </button>
-              <button 
-                type="button" 
-                onClick={() => setShowSupersede(false)}
-                className="px-3 py-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
-              >
-                Cancel
-              </button>
-            </form>
-          </div>
-        )}
-
-        {/* Document Sections */}
-        <div className="p-6 sm:p-8 space-y-8">
-          
           {isSuperseded && adr.supersededBy && (
-            <div className="p-3.5 bg-amber-50 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-900/40 rounded-xl flex items-start gap-3">
-              <RefreshCw className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
-              <div>
-                <h4 className="font-semibold text-xs text-amber-900 dark:text-amber-100">This ADR has been superseded</h4>
-                <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
-                  Replaced by: <Link href={`/projects/${project.id}/adrs/${adr.supersededBy.id}`} className="underline font-medium">{adr.supersededBy.title}</Link>
-                </p>
+            <div className="py-2.5 px-3.5 rounded-lg border border-amber-500/25 bg-amber-500/5 flex items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <RefreshCw className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                <span className="text-muted-foreground shrink-0">Superseded by</span>
+                <Link
+                  href={`/projects/${project.id}/adrs/${adr.supersededBy.id}`}
+                  className="font-medium text-foreground hover:text-primary hover:underline truncate"
+                >
+                  {adr.supersededBy.title}
+                </Link>
               </div>
+              <ArrowUpRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
             </div>
           )}
 
-          <section>
-            <h2 className="text-xs font-mono font-medium text-zinc-400 uppercase tracking-wider mb-2">
-              01. Context & Motivation
+          {/* Decision Context */}
+          <section className="space-y-2 pt-5 border-t border-border/60">
+            <h2 className="text-sm font-semibold text-foreground">
+              Decision Context
             </h2>
-            <div className="text-sm leading-relaxed text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap">
+            <p className="text-sm leading-7 text-foreground/85 whitespace-pre-wrap break-words">
               {adr.context}
-            </div>
+            </p>
           </section>
 
-          <section>
-            <h2 className="text-xs font-mono font-medium text-zinc-400 uppercase tracking-wider mb-2">
-              02. Decision & Architecture Pattern
-            </h2>
-            <div className="text-sm leading-relaxed text-zinc-900 dark:text-zinc-100 font-medium whitespace-pre-wrap bg-zinc-50/70 dark:bg-zinc-900/40 p-4 rounded-xl border border-zinc-100 dark:border-zinc-900">
-              {adr.decision}
-            </div>
-          </section>
-
+          {/* Considered Options */}
           {adr.alternatives && (
-            <section>
-              <h2 className="text-xs font-mono font-medium text-zinc-400 uppercase tracking-wider mb-2">
-                03. Alternatives Evaluated
+            <section className="space-y-2 pt-5 border-t border-border/60">
+              <h2 className="text-sm font-semibold text-foreground">
+                Considered Options
               </h2>
-              <div className="text-sm leading-relaxed text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap">
+              <div className="text-sm leading-7 text-foreground/85 whitespace-pre-wrap break-words">
                 {adr.alternatives}
               </div>
             </section>
           )}
 
+          {/* Decision Outcome */}
+          <section className="space-y-2 pt-5 border-t border-border/60">
+            <h2 className="text-sm font-semibold text-foreground">
+              Decision Outcome
+            </h2>
+            <div className="pl-4 border-l-2 border-primary/50 text-sm leading-7 text-foreground whitespace-pre-wrap break-words">
+              {adr.decision}
+            </div>
+          </section>
+
+          {/* Consequences */}
           {adr.consequences && (
-            <section>
-              <h2 className="text-xs font-mono font-medium text-zinc-400 uppercase tracking-wider mb-2">
-                04. Consequences & Trade-offs
+            <section className="space-y-2 pt-5 border-t border-border/60">
+              <h2 className="text-sm font-semibold text-foreground">
+                Consequences
               </h2>
-              <div className="text-sm leading-relaxed text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap">
+              <p className="text-sm leading-7 text-foreground/85 whitespace-pre-wrap break-words">
                 {adr.consequences}
-              </div>
+              </p>
             </section>
           )}
+        </article>
 
-        </div>
+        {/* Right Metadata & Lifecycle Rail */}
+        <aside className="min-w-0 lg:border-l lg:border-border/60 lg:pl-6 space-y-6">
+          {/* Status & Lifecycle Actions */}
+          <section className="space-y-3">
+            <div className="text-xs font-medium text-muted-foreground">Status</div>
+            <div className="space-y-1.5">
+              <AdrStatusBadge status={adr.status} />
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                {STATUS_DESCRIPTIONS[adr.status] ??
+                  "Current architectural decision record state."}
+              </p>
+            </div>
 
+            {canManage && isProposed && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleStatusChange("ACCEPTED")}
+                  disabled={isUpdating}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-foreground text-background hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
+                >
+                  {isUpdating ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Check className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isUpdating ? "Accepting..." : "Accept Decision"}</span>
+                </button>
+              </div>
+            )}
+
+            {canManage && isAccepted && (
+              <div className="pt-1 space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowSupersede((v) => !v)}
+                    disabled={isUpdating}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium text-foreground transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-muted-foreground" />
+                    <span>Supersede</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleStatusChange("DEPRECATED")}
+                    disabled={isUpdating}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border hover:border-destructive/40 hover:bg-destructive/10 text-xs font-medium text-muted-foreground hover:text-destructive transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    <Archive className="w-3.5 h-3.5" />
+                    <span>Deprecate</span>
+                  </button>
+                </div>
+
+                {showSupersede && (
+                  <form
+                    onSubmit={handleSupersede}
+                    className="p-3 rounded-lg border border-border bg-card space-y-2.5"
+                  >
+                    <label
+                      htmlFor="supersede-select"
+                      className="block text-xs font-medium text-foreground"
+                    >
+                      Replacement ADR
+                    </label>
+                    {supersedingCandidates.length === 0 ? (
+                      <p className="text-xs text-muted-foreground leading-relaxed">
+                        No other accepted ADRs available. Accept another ADR first.
+                      </p>
+                    ) : (
+                      <>
+                        <select
+                          id="supersede-select"
+                          required
+                          value={replacementId}
+                          onChange={(e) => setReplacementId(e.target.value)}
+                          disabled={isUpdating}
+                          className="w-full px-2.5 py-1.5 text-xs border border-border rounded-md bg-input/60 text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                        >
+                          <option value="" className="bg-popover text-popover-foreground">
+                            Select accepted ADR...
+                          </option>
+                          {supersedingCandidates.map((candidate) => (
+                            <option
+                              key={candidate.id}
+                              value={candidate.id}
+                              className="bg-popover text-popover-foreground"
+                            >
+                              {candidate.title}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowSupersede(false);
+                              setReplacementId("");
+                            }}
+                            disabled={isUpdating}
+                            className="px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={isUpdating || !replacementId}
+                            className="px-2.5 py-1 rounded-md text-xs font-medium bg-foreground text-background hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                          >
+                            {isUpdating ? "Saving..." : "Confirm"}
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </form>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* Compact Properties List */}
+          <section className="pt-5 border-t border-border/60 space-y-2.5 text-xs">
+            <div className="text-xs font-medium text-muted-foreground">Details</div>
+            <dl className="space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted-foreground">Author</dt>
+                <dd className="text-foreground font-medium truncate">
+                  {adr.author?.username || "Unknown"}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted-foreground">Created</dt>
+                <dd className="text-foreground font-mono text-[11px]">
+                  {formatDate(adr.createdAt)}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted-foreground">Updated</dt>
+                <dd className="text-foreground font-mono text-[11px]">
+                  {formatDate(adr.updatedAt)}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted-foreground">Record ID</dt>
+                <dd
+                  title={adr.id}
+                  className="text-muted-foreground font-mono text-[11px]"
+                >
+                  {shortId}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          {/* Related Engineering Records */}
+          <section className="pt-5 border-t border-border/60 space-y-3">
+            <div className="text-xs font-medium text-muted-foreground">
+              Related Records
+            </div>
+
+            {!hasAnyRelation ? (
+              <p className="text-xs text-muted-foreground/80">
+                No linked modules, issues, or pull requests.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {(adr.supersededBy || supersededRecords.length > 0) && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] text-muted-foreground">Lineage</div>
+                    {adr.supersededBy && (
+                      <Link
+                        href={`/projects/${project.id}/adrs/${adr.supersededBy.id}`}
+                        className="flex items-center justify-between gap-2 py-1 text-xs text-foreground hover:text-primary transition-colors"
+                      >
+                        <span className="truncate">
+                          Replaced by: {adr.supersededBy.title}
+                        </span>
+                        <ArrowUpRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                      </Link>
+                    )}
+                    {supersededRecords.map((prev) => (
+                      <Link
+                        key={prev.id}
+                        href={`/projects/${project.id}/adrs/${prev.id}`}
+                        className="flex items-center justify-between gap-2 py-1 text-xs text-foreground hover:text-primary transition-colors"
+                      >
+                        <span className="truncate">Supersedes: {prev.title}</span>
+                        <ArrowUpRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                      </Link>
+                    ))}
+                  </div>
+                )}
+
+                {linkedModules.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                      <Layers className="w-3 h-3" />
+                      <span>Modules ({linkedModules.length})</span>
+                    </div>
+                    <ul className="space-y-1">
+                      {linkedModules.map((entry) => (
+                        <li key={entry.id}>
+                          <Link
+                            href={`/projects/${project.id}/modules/${entry.module.id}`}
+                            className="flex items-center justify-between gap-2 py-1 text-xs text-foreground hover:text-primary transition-colors"
+                          >
+                            <span className="truncate">{entry.module.name}</span>
+                            <ArrowUpRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {linkedIssues.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] text-muted-foreground">
+                      Issues ({linkedIssues.length})
+                    </div>
+                    <ul className="space-y-1">
+                      {linkedIssues.map((entry) => (
+                        <li key={entry.id}>
+                          <Link
+                            href={`/projects/${project.id}/issues/${entry.issue.sequenceId}`}
+                            className="flex items-center justify-between gap-2 py-1 text-xs text-foreground hover:text-primary transition-colors"
+                          >
+                            <span className="truncate">
+                              <span className="font-mono text-muted-foreground mr-1.5">
+                                {projectSlug}-{entry.issue.sequenceId}
+                              </span>
+                              {entry.issue.title}
+                            </span>
+                            <ArrowUpRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {linkedPullRequests.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                      <GitPullRequest className="w-3 h-3" />
+                      <span>Pull Requests ({linkedPullRequests.length})</span>
+                    </div>
+                    <ul className="space-y-1">
+                      {linkedPullRequests.map((entry) => {
+                        const pr = entry.pullRequest;
+                        return (
+                          <li key={entry.id}>
+                            <a
+                              href={pr.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex items-center justify-between gap-2 py-1 text-xs text-foreground hover:text-primary transition-colors"
+                            >
+                              <span className="truncate">
+                                <span className="font-mono text-muted-foreground mr-1.5">
+                                  #{pr.number}
+                                </span>
+                                {pr.title}
+                              </span>
+                              <ArrowUpRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                            </a>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        </aside>
       </div>
-
     </div>
   );
 }

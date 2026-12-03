@@ -1,227 +1,333 @@
 "use client";
 
-import { useState } from "react";
-import { createAdrAction } from "../actions/adrActions";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { format } from "date-fns";
 import { useRouter } from "next/navigation";
-import { BookOpen, Plus, ArrowRight, User } from "lucide-react";
+import { format } from "date-fns";
+import {
+  ArrowRight,
+  BookOpen,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
+import {
+  AdrProjectContext,
+  AdrStatus,
+  AdrStatusBadge,
+  AdrSummary,
+  formatAdrShortId,
+} from "./AdrShared";
+import CreateAdrDialog from "./CreateAdrDialog";
 
-export default function ClientAdrsPage({ project, initialAdrs, isViewer }: { project: any, initialAdrs: any[], isViewer: boolean }) {
-  const [adrs, setAdrs] = useState(initialAdrs);
-  const [isCreating, setIsCreating] = useState(false);
-  const [formData, setFormData] = useState({ title: "", context: "", decision: "", alternatives: "", consequences: "" });
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+type StatusFilter = "ALL" | AdrStatus;
+
+interface ClientAdrsPageProps {
+  project: AdrProjectContext;
+  initialAdrs: AdrSummary[];
+  canManage: boolean;
+  currentUsername?: string | null;
+}
+
+const STATUS_TABS: Array<{ value: StatusFilter; label: string }> = [
+  { value: "ALL", label: "All" },
+  { value: "PROPOSED", label: "Proposed" },
+  { value: "ACCEPTED", label: "Accepted" },
+  { value: "SUPERSEDED", label: "Superseded" },
+  { value: "DEPRECATED", label: "Deprecated" },
+];
+
+export default function ClientAdrsPage({
+  project,
+  initialAdrs,
+  canManage,
+  currentUsername,
+}: ClientAdrsPageProps) {
   const router = useRouter();
+  const [adrs, setAdrs] = useState<AdrSummary[]>(initialAdrs);
+  const [prevInitialAdrs, setPrevInitialAdrs] = useState<AdrSummary[]>(initialAdrs);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setLoading(true);
+  if (initialAdrs !== prevInitialAdrs) {
+    setPrevInitialAdrs(initialAdrs);
+    setAdrs(initialAdrs);
+  }
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<StatusFilter, number> = {
+      ALL: adrs.length,
+      PROPOSED: 0,
+      ACCEPTED: 0,
+      DEPRECATED: 0,
+      SUPERSEDED: 0,
+    };
+    for (const adr of adrs) {
+      if (adr.status in counts) {
+        counts[adr.status] += 1;
+      }
+    }
+    return counts;
+  }, [adrs]);
+
+  const filteredAdrs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return adrs.filter((adr) => {
+      if (statusFilter !== "ALL" && adr.status !== statusFilter) return false;
+      if (q) {
+        const shortId = formatAdrShortId(adr.id).toLowerCase();
+        const matchesTitle = adr.title.toLowerCase().includes(q);
+        const matchesId = adr.id.toLowerCase().includes(q) || shortId.includes(q);
+        const matchesContext = adr.context?.toLowerCase().includes(q);
+        const matchesDecision = adr.decision?.toLowerCase().includes(q);
+        if (!matchesTitle && !matchesId && !matchesContext && !matchesDecision) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [adrs, searchQuery, statusFilter]);
+
+  const handleCreated = (newAdr: AdrSummary) => {
+    const hydrated: AdrSummary =
+      !newAdr.author && currentUsername
+        ? {
+            ...newAdr,
+            author: { id: newAdr.authorId, username: currentUsername, avatarUrl: null },
+          }
+        : newAdr;
+    setAdrs((prev) => [hydrated, ...prev]);
+    router.refresh();
+  };
+
+  const formatDate = (value: string | undefined) => {
+    if (!value) return "—";
     try {
-      const newAdr = await createAdrAction(project.id, {
-        title: formData.title,
-        context: formData.context,
-        decision: formData.decision,
-        alternatives: formData.alternatives,
-        consequences: formData.consequences,
-      });
-      setAdrs([newAdr, ...adrs]);
-      setIsCreating(false);
-      setFormData({ title: "", context: "", decision: "", alternatives: "", consequences: "" });
-      router.refresh();
-    } catch (err: any) {
-      setError(err.message || "Failed to create ADR");
-    } finally {
-      setLoading(false);
+      return format(new Date(value), "MMM d, yyyy");
+    } catch {
+      return "—";
     }
   };
 
   return (
-    <div className="space-y-6 max-w-5xl">
-      
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-zinc-200/80 dark:border-zinc-800/80">
-        <div>
-          <div className="flex items-center gap-2">
-            <BookOpen className="w-5 h-5 text-zinc-500" />
-            <h1 className="text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-              Architecture Decision Records
-            </h1>
-          </div>
-          <p className="text-xs text-zinc-500 mt-1">
-            Capture and preserve architectural choices, trade-offs, and historical context for {project.name}.
+    <div className="w-full h-full flex flex-col flex-1 min-h-0 gap-3 lg:overflow-hidden">
+      {/* Page Heading & Primary Action */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 pb-2 border-b border-border/60">
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight text-foreground leading-tight">
+            Architecture Decision Records
+          </h1>
+          <p className="text-xs text-muted-foreground mt-0.5 truncate sm:whitespace-normal">
+            Capture and track key architectural decisions for this project.
           </p>
         </div>
 
-        {!isViewer && (
-          <button 
-            onClick={() => setIsCreating(!isCreating)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-all shadow-xs"
+        {canManage && (
+          <button
+            type="button"
+            onClick={() => setIsCreateOpen(true)}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-foreground text-background hover:opacity-90 transition-opacity shrink-0 cursor-pointer"
           >
-            {isCreating ? "Cancel" : <><Plus className="w-3.5 h-3.5" /> <span>New ADR</span></>}
+            <Plus className="w-3.5 h-3.5" />
+            <span>New ADR</span>
           </button>
         )}
       </div>
 
-      {/* Creation Drawer */}
-      {isCreating && !isViewer && (
-        <form onSubmit={handleCreate} className="p-5 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-950 shadow-xs space-y-4">
-          <div>
-            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Draft Architecture Record</h3>
-            <p className="text-xs text-zinc-500">Document the technical rationale and implications of this decision.</p>
-          </div>
-          
-          {error && (
-            <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 text-xs">
-              {error}
-            </div>
-          )}
-
-          <div className="space-y-3.5">
-            <div>
-              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Title</label>
-              <input 
-                type="text" 
-                required 
-                placeholder="e.g. ADR-01: Adopt Redis Streams for Event Sourcing"
-                value={formData.title} 
-                onChange={e => setFormData({ ...formData, title: e.target.value })}
-                className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:focus:ring-zinc-600 transition-colors" 
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Context & Problem Statement</label>
-              <textarea 
-                required 
-                placeholder="What forces or constraints are driving this architecture decision?"
-                rows={2}
-                value={formData.context} 
-                onChange={e => setFormData({ ...formData, context: e.target.value })}
-                className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:focus:ring-zinc-600 transition-colors" 
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Decision</label>
-              <textarea 
-                required 
-                placeholder="What is the chosen approach and proposed architectural change?"
-                rows={2}
-                value={formData.decision} 
-                onChange={e => setFormData({ ...formData, decision: e.target.value })}
-                className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:focus:ring-zinc-600 transition-colors" 
-              />
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Alternatives Considered</label>
-                <textarea 
-                  placeholder="What other patterns or technologies were evaluated?"
-                  rows={2}
-                  value={formData.alternatives} 
-                  onChange={e => setFormData({ ...formData, alternatives: e.target.value })}
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:focus:ring-zinc-600 transition-colors" 
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Consequences & Trade-offs</label>
-                <textarea 
-                  placeholder="What are the downstream effects, risks, and operational trade-offs?"
-                  rows={2}
-                  value={formData.consequences} 
-                  onChange={e => setFormData({ ...formData, consequences: e.target.value })}
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:focus:ring-zinc-600 transition-colors" 
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-1">
-            <button 
-              type="button" 
-              onClick={() => setIsCreating(false)} 
-              className="px-3 py-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
-            >
-              Cancel
-            </button>
-            <button 
-              type="submit" 
-              disabled={loading || !formData.title.trim()}
-              className="px-4 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors shadow-xs disabled:opacity-50"
-            >
-              {loading ? "Submitting..." : "Submit ADR"}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* ADR List */}
-      {adrs.length === 0 ? (
-        <div className="p-12 text-center border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl bg-white dark:bg-zinc-950">
-          <BookOpen className="w-8 h-8 text-zinc-300 dark:text-zinc-700 mx-auto mb-2" />
-          <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200">No ADRs recorded</p>
-          <p className="text-xs text-zinc-500 mt-0.5">Document key architectural patterns, database schemas, and protocols here.</p>
-        </div>
-      ) : (
-        <div className="border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl bg-white dark:bg-zinc-950 overflow-hidden shadow-2xs">
-          <div className="px-4 py-2.5 bg-zinc-50/60 dark:bg-zinc-900/40 border-b border-zinc-200/80 dark:border-zinc-800/80 text-[11px] font-mono text-zinc-400">
-            DECISION LOG ({adrs.length})
-          </div>
-          <ul className="divide-y divide-zinc-100 dark:divide-zinc-900">
-            {adrs.map(adr => {
-              const isAccepted = adr.status === "ACCEPTED";
-              const isProposed = adr.status === "PROPOSED";
-              const isDeprecated = adr.status === "DEPRECATED";
-              
+      {/* Directory Controls: Search + Status Filter */}
+      {adrs.length > 0 && (
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 p-2 bg-card border border-border rounded-xl shadow-2xs shrink-0">
+          {/* Status Filter Tabs */}
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-0.5 bg-muted/70 rounded-lg border border-border">
+            {STATUS_TABS.map((tab) => {
+              const isActive = statusFilter === tab.value;
+              const count = statusCounts[tab.value];
               return (
-                <li 
-                  key={adr.id} 
-                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-zinc-50/60 dark:hover:bg-zinc-900/40 transition-colors group"
+                <button
+                  key={tab.value}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.value)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                    isActive
+                      ? "bg-card text-foreground shadow-2xs font-semibold border border-border/70"
+                      : "text-muted-foreground hover:text-foreground border border-transparent"
+                  }`}
                 >
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2.5 mb-1">
-                      <Link 
-                        href={`/projects/${project.id}/adrs/${adr.id}`} 
-                        className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 hover:underline truncate"
-                      >
-                        {adr.title}
-                      </Link>
-                      <span className={`text-[10px] font-mono px-2 py-0.5 rounded border uppercase shrink-0 ${
-                        isAccepted ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300 border-emerald-200/60 dark:border-emerald-900/40' :
-                        isProposed ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/30 dark:text-sky-300 border-sky-200/60 dark:border-sky-900/40' :
-                        isDeprecated ? 'bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-300 border-red-200/60 dark:border-red-900/40' :
-                        'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 border-zinc-200/60'
-                      }`}>
-                        {adr.status}
-                      </span>
-                    </div>
-
-                    <div className="text-xs text-zinc-400 flex items-center gap-2">
-                      <span className="text-zinc-600 dark:text-zinc-400 font-medium">
-                        {adr.author?.username || adr.author?.email || 'Engineering Team'}
-                      </span>
-                      <span>•</span>
-                      <span className="font-mono">{format(new Date(adr.createdAt), "MMM d, yyyy")}</span>
-                    </div>
-                  </div>
-
-                  <div className="shrink-0 self-end sm:self-auto">
-                    <Link 
-                      href={`/projects/${project.id}/adrs/${adr.id}`} 
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors shadow-2xs"
-                    >
-                      <span>Read Record</span>
-                      <ArrowRight className="w-3 h-3 text-zinc-400 group-hover:translate-x-0.5 transition-transform" />
-                    </Link>
-                  </div>
-                </li>
+                  <span>{tab.label}</span>
+                  <span
+                    className={`text-[10px] font-mono px-1 rounded ${
+                      isActive
+                        ? "bg-primary/15 text-primary"
+                        : "text-muted-foreground/80"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
               );
             })}
-          </ul>
+          </div>
+
+          {/* Search Input */}
+          <div className="relative w-full md:w-72 shrink-0">
+            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search ADRs by title or context..."
+              aria-label="Search ADRs"
+              className="w-full text-xs pl-8 pr-7 py-1.5 rounded-lg border border-border bg-input/50 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring transition-colors"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       )}
 
+      {/* Main Content Area (Empty / Filtered Empty / Structured Table) */}
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {adrs.length === 0 ? (
+          <div className="h-full min-h-[280px] flex flex-col items-center justify-center p-8 text-center border border-border rounded-2xl bg-card shadow-2xs">
+            <div className="w-11 h-11 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center mb-3">
+              <BookOpen className="w-5 h-5" />
+            </div>
+            <h2 className="text-sm font-semibold text-foreground">
+              No Architecture Decision Records yet
+            </h2>
+            <p className="text-xs text-muted-foreground mt-1 max-w-md leading-relaxed">
+              Capture architectural choices, evaluated trade-offs, and technical rationale so your engineering team preserves decision context over time.
+            </p>
+            {canManage && (
+              <button
+                type="button"
+                onClick={() => setIsCreateOpen(true)}
+                className="mt-4 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create your first ADR</span>
+              </button>
+            )}
+          </div>
+        ) : filteredAdrs.length === 0 ? (
+          <div className="h-full min-h-[220px] flex flex-col items-center justify-center p-8 text-center border border-border rounded-2xl bg-card shadow-2xs">
+            <Search className="w-6 h-6 text-muted-foreground/50 mb-2" />
+            <p className="text-sm font-medium text-foreground">
+              No ADRs match your current filters
+            </p>
+            <p className="text-xs text-muted-foreground mt-1">
+              Adjust your search query or status filter to view recorded decisions.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("");
+                setStatusFilter("ALL");
+              }}
+              className="mt-3 px-3 py-1.5 rounded-lg text-xs font-medium border border-border bg-muted/50 hover:bg-muted text-foreground transition-colors cursor-pointer"
+            >
+              Reset filters
+            </button>
+          </div>
+        ) : (
+          <div className="w-full h-full flex-1 min-h-0 overflow-y-auto overflow-x-auto border border-border rounded-xl bg-card shadow-2xs custom-scrollbar">
+            <table className="w-full text-left text-xs text-muted-foreground border-collapse">
+              <thead className="sticky top-0 bg-muted/80 backdrop-blur-xs text-[11px] font-medium border-b border-border text-muted-foreground z-10">
+                <tr>
+                  <th className="px-4 py-2.5 font-normal">Title</th>
+                  <th className="px-4 py-2.5 font-normal w-36">Status</th>
+                  <th className="px-4 py-2.5 font-normal w-40">Author</th>
+                  <th className="px-4 py-2.5 font-normal w-32">Created</th>
+                  <th className="px-4 py-2.5 font-normal w-32">Updated</th>
+                  <th className="px-4 py-2.5 font-normal text-right w-32">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {filteredAdrs.map((adr) => {
+                  const detailHref = `/projects/${project.id}/adrs/${adr.id}`;
+                  const shortId = formatAdrShortId(adr.id);
+                  const authorLabel = adr.author?.username || "—";
+
+                  return (
+                    <tr
+                      key={adr.id}
+                      className="hover:bg-muted/30 transition-colors group"
+                    >
+                      {/* Title & Identifier */}
+                      <td className="px-4 py-2.5 min-w-[260px]">
+                        <Link
+                          href={detailHref}
+                          className="flex items-center gap-2.5 min-w-0 group/link"
+                        >
+                          <span
+                            title={`ADR ID: ${adr.id}`}
+                            className="text-[11px] font-mono text-muted-foreground shrink-0"
+                          >
+                            {shortId}
+                          </span>
+                          <span className="font-medium text-xs sm:text-[13px] text-foreground group-hover/link:text-primary transition-colors truncate max-w-xs sm:max-w-md lg:max-w-lg">
+                            {adr.title}
+                          </span>
+                        </Link>
+                      </td>
+
+                      {/* Status */}
+                      <td className="px-4 py-2.5 whitespace-nowrap">
+                        <AdrStatusBadge status={adr.status} />
+                      </td>
+
+                      {/* Author */}
+                      <td className="px-4 py-2.5 whitespace-nowrap">
+                        <span className="text-xs text-foreground/85 truncate max-w-[140px] inline-block align-middle">
+                          {authorLabel}
+                        </span>
+                      </td>
+
+                      {/* Created */}
+                      <td className="px-4 py-2.5 whitespace-nowrap font-mono text-[11px] text-muted-foreground">
+                        {formatDate(adr.createdAt)}
+                      </td>
+
+                      {/* Updated */}
+                      <td className="px-4 py-2.5 whitespace-nowrap font-mono text-[11px] text-muted-foreground">
+                        {formatDate(adr.updatedAt)}
+                      </td>
+
+                      {/* Actions */}
+                      <td className="px-4 py-2.5 whitespace-nowrap text-right">
+                        <Link
+                          href={detailHref}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground group-hover:text-foreground transition-colors"
+                        >
+                          <span>View</span>
+                          <ArrowRight className="w-3 h-3 transition-transform group-hover:translate-x-0.5" />
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Create ADR Dialog */}
+      <CreateAdrDialog
+        isOpen={isCreateOpen}
+        projectId={project.id}
+        onClose={() => setIsCreateOpen(false)}
+        onCreated={handleCreated}
+      />
     </div>
   );
 }

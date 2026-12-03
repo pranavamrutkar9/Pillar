@@ -39,18 +39,42 @@ export const standupService = {
     });
   },
 
-  async getPostedStandups(workspaceId: string, localDateStr: string) {
-    const date = new Date(localDateStr);
+  async getPostedStandups(
+    workspaceId: string,
+    queryParam: string | { date?: string; startDate?: string; endDate?: string; limit?: number }
+  ) {
+    const where: any = {
+      workspaceId,
+      status: "POSTED",
+    };
+
+    if (typeof queryParam === "string") {
+      where.date = new Date(queryParam);
+      return prisma.standup.findMany({
+        where,
+        include: {
+          user: { select: { id: true, username: true, email: true, avatarUrl: true } },
+        },
+        orderBy: { postedAt: "desc" },
+      });
+    }
+
+    if (queryParam.date) {
+      where.date = new Date(queryParam.date);
+    } else if (queryParam.startDate && queryParam.endDate) {
+      where.date = {
+        gte: new Date(queryParam.startDate),
+        lte: new Date(queryParam.endDate),
+      };
+    }
+
     return prisma.standup.findMany({
-      where: {
-        workspaceId,
-        date,
-        status: "POSTED",
-      },
+      where,
       include: {
-        user: { select: { id: true, username: true, avatarUrl: true } },
+        user: { select: { id: true, username: true, email: true, avatarUrl: true } },
       },
       orderBy: { postedAt: "desc" },
+      ...(queryParam.limit ? { take: queryParam.limit } : {}),
     });
   },
 

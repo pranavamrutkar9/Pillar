@@ -28,6 +28,7 @@ export async function createIssueAction(projectId: string, data: any) {
   }
 
   revalidatePath(`/projects/${projectId}/issues`);
+  revalidatePath(`/projects/${projectId}/modules`, 'layout');
   return resData.data;
 }
 
@@ -121,6 +122,7 @@ export async function updateIssueAction(projectId: string, issueId: string, data
   }
 
   revalidatePath(`/projects/${projectId}/issues`, 'layout');
+  revalidatePath(`/projects/${projectId}/modules`, 'layout');
   return resData.data;
 }
 

@@ -1,6 +1,6 @@
 import { Server, Socket } from 'socket.io'
 import { createAdapter } from '@socket.io/redis-adapter'
-import { redis } from './redis.js'
+import { redis, isRedisEnabled } from './redis.js'
 import type { Server as HTTPServer } from 'http'
 import { getToken } from 'next-auth/jwt'
 import { prisma } from '../db/client.js'
@@ -16,7 +16,7 @@ export function initSocket(httpServer: HTTPServer) {
     }
   });
 
-  if (process.env.DISABLE_WORKER !== 'true' && process.env.DISABLE_REDIS_ADAPTER !== 'true') {
+  if (isRedisEnabled && redis && process.env.DISABLE_REDIS_ADAPTER !== 'true') {
     try {
       const pubClient = redis;
       const subClient = redis.duplicate();

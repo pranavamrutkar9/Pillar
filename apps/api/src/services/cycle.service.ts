@@ -5,6 +5,25 @@ export const cycleService = {
   async getCyclesByProject(projectId: string) {
     return prisma.cycle.findMany({
       where: { projectId },
+      include: {
+        issues: {
+          select: {
+            id: true,
+            statusId: true,
+            estimate: true,
+            status: {
+              select: {
+                id: true,
+                isDone: true,
+                name: true,
+              }
+            }
+          }
+        },
+        _count: {
+          select: { issues: true }
+        }
+      },
       orderBy: { startsAt: 'asc' },
     });
   },
@@ -29,25 +48,62 @@ export const cycleService = {
     return cycle;
   },
 
-  async createCycle(projectId: string, actorId: string, data: { name: string; description?: string; startsAt: Date; endsAt: Date }) {
+  async createCycle(projectId: string, actorId: string, data: { name: string; description?: string; startsAt: Date; endsAt: Date; issueIds?: string[] }) {
     if (data.startsAt >= data.endsAt) {
       throw new Error("Cycle start date must be before end date");
     }
 
-    const cycle = await prisma.cycle.create({
-      data: {
-        projectId,
-        name: data.name,
-        description: data.description,
-        startsAt: data.startsAt,
-        endsAt: data.endsAt,
-        status: "PLANNED",
+    const createdCycle = await prisma.$transaction(async (tx) => {
+      const cycle = await tx.cycle.create({
+        data: {
+          projectId,
+          name: data.name,
+          description: data.description,
+          startsAt: data.startsAt,
+          endsAt: data.endsAt,
+          status: "PLANNED",
+        }
+      });
+
+      if (data.issueIds && data.issueIds.length > 0) {
+        await tx.issue.updateMany({
+          where: {
+            id: { in: data.issueIds },
+            projectId
+          },
+          data: {
+            cycleId: cycle.id
+          }
+        });
       }
+
+      return tx.cycle.findUnique({
+        where: { id: cycle.id },
+        include: {
+          issues: {
+            select: {
+              id: true,
+              statusId: true,
+              estimate: true,
+              status: {
+                select: {
+                  id: true,
+                  isDone: true,
+                  name: true,
+                }
+              }
+            }
+          },
+          _count: {
+            select: { issues: true }
+          }
+        }
+      });
     });
 
-    await eventService.emit('cycle.created', { cycle }, { projectId, actorId });
+    await eventService.emit('cycle.created', { cycle: createdCycle }, { projectId, actorId });
 
-    return cycle;
+    return createdCycle;
   },
 
   async updateCycle(cycleId: string, projectId: string, actorId: string, data: { name?: string; description?: string; startsAt?: Date; endsAt?: Date }) {

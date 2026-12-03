@@ -43,11 +43,11 @@ export default function ProjectNav({ projectId, isViewer }: ProjectNavProps) {
             href={item.href}
             className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
               isActive
-                ? "bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-2xs"
-                : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-900/60"
+                ? "bg-primary/10 border border-primary/25 text-primary font-semibold shadow-2xs"
+                : "text-muted-foreground hover:text-foreground hover:bg-muted/60 border border-transparent"
             }`}
           >
-            <Icon className={`w-3.5 h-3.5 ${isActive ? "text-zinc-900 dark:text-zinc-100" : "text-zinc-400"}`} />
+            <Icon className={`w-3.5 h-3.5 ${isActive ? "text-primary" : "text-muted-foreground"}`} />
             <span>{item.label}</span>
           </Link>
         );

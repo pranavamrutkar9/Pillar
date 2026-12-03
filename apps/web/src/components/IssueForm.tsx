@@ -12,8 +12,10 @@ interface IssueFormProps {
   labels?: any[];
   cycles?: any[];
   modules?: any[];
+  defaultCycleId?: string;
+  defaultModuleId?: string;
   onClose?: () => void;
-  onSuccess?: () => void;
+  onSuccess?: (createdIssue?: any) => void;
 }
 
 export default function IssueForm({ 
@@ -23,6 +25,8 @@ export default function IssueForm({
   labels = [], 
   cycles = [], 
   modules = [],
+  defaultCycleId = "",
+  defaultModuleId = "",
   onClose,
   onSuccess
 }: IssueFormProps) {
@@ -33,8 +37,8 @@ export default function IssueForm({
   const [assigneeId, setAssigneeId] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [estimate, setEstimate] = useState<number | "">("");
-  const [cycleId, setCycleId] = useState("");
-  const [moduleId, setModuleId] = useState("");
+  const [cycleId, setCycleId] = useState(defaultCycleId);
+  const [moduleId, setModuleId] = useState(defaultModuleId);
   const [labelIds, setLabelIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -47,7 +51,7 @@ export default function IssueForm({
     setSuccess(false);
 
     try {
-      await createIssueAction(projectId, {
+      const createdIssue = await createIssueAction(projectId, {
         title,
         description,
         statusId,
@@ -66,13 +70,13 @@ export default function IssueForm({
       setAssigneeId("");
       setDueDate("");
       setEstimate("");
-      setCycleId("");
-      setModuleId("");
+      setCycleId(defaultCycleId);
+      setModuleId(defaultModuleId);
       setLabelIds([]);
       
       setSuccess(true);
       setTimeout(() => setSuccess(false), 2000);
-      if (onSuccess) onSuccess();
+      if (onSuccess) onSuccess(createdIssue);
       if (onClose) setTimeout(onClose, 600);
     } catch (err: any) {
       setError(err.message || "Failed to create issue");
@@ -82,17 +86,17 @@ export default function IssueForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 max-w-2xl bg-white dark:bg-zinc-950 p-6 rounded-xl shadow-xs border border-zinc-200/80 dark:border-zinc-800/80">
-      <div className="flex items-center justify-between pb-3 border-b border-zinc-100 dark:border-zinc-900">
+    <form onSubmit={handleSubmit} className="space-y-4 max-w-2xl bg-card text-card-foreground p-6 rounded-2xl shadow-xl border border-border">
+      <div className="flex items-center justify-between pb-3 border-b border-border">
         <div>
-          <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Create New Issue</h3>
-          <p className="text-xs text-zinc-500">Capture a new task, bug, or feature request.</p>
+          <h3 className="text-base font-semibold text-foreground">Create New Issue</h3>
+          <p className="text-xs text-muted-foreground">Capture a new task, bug, or feature request.</p>
         </div>
         {onClose && (
           <button 
             type="button" 
             onClick={onClose}
-            className="p-1 rounded-md text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors"
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -100,136 +104,134 @@ export default function IssueForm({
       </div>
       
       {error && (
-        <div className="text-red-600 dark:text-red-400 text-xs bg-red-50 dark:bg-red-950/30 p-2.5 rounded-lg border border-red-200/60 dark:border-red-900/40">
+        <div className="text-destructive text-xs bg-destructive/10 p-2.5 rounded-lg border border-destructive/30">
           {error}
         </div>
       )}
       {success && (
-        <div className="text-emerald-600 dark:text-emerald-400 text-xs bg-emerald-50 dark:bg-emerald-950/30 p-2.5 rounded-lg border border-emerald-200/60 dark:border-emerald-900/40">
+        <div className="text-emerald-500 text-xs bg-emerald-500/10 p-2.5 rounded-lg border border-emerald-500/25">
           Issue created successfully!
         </div>
       )}
       
       <div>
-        <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Issue Title</label>
+        <label className="block text-xs font-medium text-foreground/90 mb-1">Issue Title</label>
         <input
           type="text"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="e.g. Implement WebSocket heartbeat reconnection"
-          className="w-full px-3 py-2 text-sm rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 dark:focus:ring-zinc-100/10 focus:border-zinc-400 dark:focus:border-zinc-600 transition-colors"
+          className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-input/50 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring transition-colors"
           required
         />
       </div>
 
       <div>
-        <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Description</label>
-        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 overflow-hidden bg-white dark:bg-zinc-900/40">
-          <TiptapEditor value={description} onChange={setDescription} />
-        </div>
+        <label className="block text-xs font-medium text-foreground/90 mb-1">Description</label>
+        <TiptapEditor value={description} onChange={setDescription} />
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <div>
-          <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Status</label>
+          <label className="block text-xs font-medium text-foreground/90 mb-1">Status</label>
           <select
             value={statusId}
             onChange={(e) => setStatusId(e.target.value)}
-            className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:focus:ring-zinc-600 transition-colors"
+            className="w-full px-3 py-2 text-xs rounded-lg border border-border bg-input/50 text-foreground focus:outline-none focus:ring-1 focus:ring-ring transition-colors cursor-pointer"
             required
           >
             {statuses.map(s => (
-              <option key={s.id} value={s.id}>{s.name}</option>
+              <option key={s.id} value={s.id} className="bg-popover text-popover-foreground">{s.name}</option>
             ))}
           </select>
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Priority</label>
+          <label className="block text-xs font-medium text-foreground/90 mb-1">Priority</label>
           <select
             value={priority}
             onChange={(e) => setPriority(e.target.value)}
-            className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:focus:ring-zinc-600 transition-colors"
+            className="w-full px-3 py-2 text-xs rounded-lg border border-border bg-input/50 text-foreground focus:outline-none focus:ring-1 focus:ring-ring transition-colors cursor-pointer"
           >
-            <option value="NONE">None</option>
-            <option value="LOW">Low</option>
-            <option value="MEDIUM">Medium</option>
-            <option value="HIGH">High</option>
-            <option value="URGENT">Urgent</option>
+            <option value="NONE" className="bg-popover text-popover-foreground">None</option>
+            <option value="LOW" className="bg-popover text-popover-foreground">Low</option>
+            <option value="MEDIUM" className="bg-popover text-popover-foreground">Medium</option>
+            <option value="HIGH" className="bg-popover text-popover-foreground">High</option>
+            <option value="URGENT" className="bg-popover text-popover-foreground">Urgent</option>
           </select>
         </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <div>
-          <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Assignee</label>
+          <label className="block text-xs font-medium text-foreground/90 mb-1">Assignee</label>
           <select
             value={assigneeId}
             onChange={(e) => setAssigneeId(e.target.value)}
-            className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:focus:ring-zinc-600 transition-colors"
+            className="w-full px-3 py-2 text-xs rounded-lg border border-border bg-input/50 text-foreground focus:outline-none focus:ring-1 focus:ring-ring transition-colors cursor-pointer"
           >
-            <option value="">Unassigned</option>
+            <option value="" className="bg-popover text-popover-foreground">Unassigned</option>
             {members.map((m) => (
-              <option key={m.userId} value={m.userId}>{m.user?.username || m.user?.email}</option>
+              <option key={m.userId} value={m.userId} className="bg-popover text-popover-foreground">{m.user?.username || m.user?.email}</option>
             ))}
           </select>
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Due Date</label>
+          <label className="block text-xs font-medium text-foreground/90 mb-1">Due Date</label>
           <input
             type="date"
             value={dueDate}
             onChange={(e) => setDueDate(e.target.value)}
-            className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:focus:ring-zinc-600 transition-colors"
+            className="w-full px-3 py-2 text-xs rounded-lg border border-border bg-input/50 text-foreground focus:outline-none focus:ring-1 focus:ring-ring transition-colors"
           />
         </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <div>
-          <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Estimate (Points)</label>
+          <label className="block text-xs font-medium text-foreground/90 mb-1">Estimate (Points)</label>
           <input
             type="number"
             min="0"
             value={estimate}
             onChange={(e) => setEstimate(e.target.value === "" ? "" : parseInt(e.target.value, 10))}
-            className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:focus:ring-zinc-600 transition-colors"
+            className="w-full px-3 py-2 text-xs rounded-lg border border-border bg-input/50 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring transition-colors"
             placeholder="e.g. 3"
           />
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Cycle</label>
+          <label className="block text-xs font-medium text-foreground/90 mb-1">Cycle</label>
           <select
             value={cycleId}
             onChange={(e) => setCycleId(e.target.value)}
-            className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:focus:ring-zinc-600 transition-colors"
+            className="w-full px-3 py-2 text-xs rounded-lg border border-border bg-input/50 text-foreground focus:outline-none focus:ring-1 focus:ring-ring transition-colors cursor-pointer"
           >
-            <option value="">No Cycle</option>
+            <option value="" className="bg-popover text-popover-foreground">No Cycle</option>
             {cycles.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
+              <option key={c.id} value={c.id} className="bg-popover text-popover-foreground">{c.name}</option>
             ))}
           </select>
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">Module</label>
+          <label className="block text-xs font-medium text-foreground/90 mb-1">Module</label>
           <select
             value={moduleId}
             onChange={(e) => setModuleId(e.target.value)}
-            className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:focus:border-zinc-600 transition-colors"
+            className="w-full px-3 py-2 text-xs rounded-lg border border-border bg-input/50 text-foreground focus:outline-none focus:ring-1 focus:ring-ring transition-colors cursor-pointer"
           >
-            <option value="">No Module</option>
+            <option value="" className="bg-popover text-popover-foreground">No Module</option>
             {modules.map((m) => (
-              <option key={m.id} value={m.id}>{m.name}</option>
+              <option key={m.id} value={m.id} className="bg-popover text-popover-foreground">{m.name}</option>
             ))}
           </select>
         </div>
       </div>
 
       <div>
-        <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">Labels</label>
+        <label className="block text-xs font-medium text-foreground/90 mb-1.5">Labels</label>
         <div className="flex flex-wrap gap-1.5">
           {labels.map(label => {
             const isSelected = labelIds.includes(label.id);
@@ -244,26 +246,26 @@ export default function IssueForm({
                     setLabelIds([...labelIds, label.id]);
                   }
                 }}
-                className={`px-2 py-0.5 text-xs rounded-md border transition-colors ${
+                className={`px-2.5 py-0.5 text-xs rounded-md border transition-colors cursor-pointer ${
                   isSelected 
-                    ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 border-zinc-900 dark:border-zinc-100 font-medium' 
-                    : 'bg-zinc-50 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:border-zinc-300'
+                    ? 'bg-primary text-primary-foreground border-primary font-medium' 
+                    : 'bg-muted/50 border-border text-muted-foreground hover:text-foreground hover:border-primary/40'
                 }`}
               >
                 {label.name}
               </button>
             );
           })}
-          {labels.length === 0 && <span className="text-xs text-zinc-400">No labels configured</span>}
+          {labels.length === 0 && <span className="text-xs text-muted-foreground">No labels configured</span>}
         </div>
       </div>
 
-      <div className="pt-2 flex items-center justify-end gap-2">
+      <div className="pt-2 flex items-center justify-end gap-2 border-t border-border/60">
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-xs font-medium rounded-lg text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
+            className="px-4 py-2 text-xs font-medium rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
           >
             Cancel
           </button>
@@ -271,7 +273,7 @@ export default function IssueForm({
         <button
           type="submit"
           disabled={loading || !title.trim()}
-          className="flex items-center gap-1.5 py-2 px-4 rounded-lg text-xs font-medium text-white bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 transition-colors shadow-xs disabled:opacity-50"
+          className="flex items-center gap-1.5 py-2 px-4 rounded-lg text-xs font-semibold bg-primary text-primary-foreground hover:opacity-90 active:scale-[0.98] transition-all shadow-xs disabled:opacity-50 cursor-pointer"
         >
           {loading ? (
             <>
@@ -280,7 +282,7 @@ export default function IssueForm({
             </>
           ) : (
             <>
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
               <span>Create Issue</span>
             </>
           )}

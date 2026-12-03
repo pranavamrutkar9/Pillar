@@ -23,18 +23,18 @@ export const moduleService = {
     });
 
     if (!mod || mod.projectId !== projectId) {
-      throw new Error("Module not found");
+      throw Object.assign(new Error("Module not found"), { name: "NotFoundError" });
     }
 
     return mod;
   },
 
-  async createModule(projectId: string, actorId: string, data: { name: string; description?: string }) {
+  async createModule(projectId: string, actorId: string, data: { name: string; description?: string | null }) {
     const mod = await prisma.module.create({
       data: {
         projectId,
         name: data.name,
-        description: data.description,
+        description: data.description ?? null,
       }
     });
 
@@ -43,9 +43,11 @@ export const moduleService = {
     return mod;
   },
 
-  async updateModule(moduleId: string, projectId: string, actorId: string, data: { name?: string; description?: string }) {
+  async updateModule(moduleId: string, projectId: string, actorId: string, data: { name?: string; description?: string | null }) {
     const existing = await prisma.module.findUnique({ where: { id: moduleId } });
-    if (!existing || existing.projectId !== projectId) throw new Error("Module not found");
+    if (!existing || existing.projectId !== projectId) {
+      throw Object.assign(new Error("Module not found"), { name: "NotFoundError" });
+    }
 
     const mod = await prisma.module.update({
       where: { id: moduleId },
@@ -61,7 +63,9 @@ export const moduleService = {
 
   async deleteModule(moduleId: string, projectId: string, actorId: string) {
     const existing = await prisma.module.findUnique({ where: { id: moduleId } });
-    if (!existing || existing.projectId !== projectId) throw new Error("Module not found");
+    if (!existing || existing.projectId !== projectId) {
+      throw Object.assign(new Error("Module not found"), { name: "NotFoundError" });
+    }
 
     await prisma.module.delete({ where: { id: moduleId } });
     await eventService.emit('module.deleted', { moduleId }, { projectId, actorId });

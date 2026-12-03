@@ -1,5 +1,6 @@
 import { getCyclesAction } from "../../../../actions/cycleActions";
 import { getProjectByIdAction } from "../../../../actions/projectActions";
+import { getIssuesAction } from "../../../../actions/issueActions";
 import { notFound } from "next/navigation";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "../../../../lib/auth";
@@ -13,8 +14,11 @@ export default async function CyclesPage(props: { params: Promise<{ projectId: s
   const project = await getProjectByIdAction(projectId, viewerToken);
   if (!project) notFound();
 
-  const cycles = await getCyclesAction(projectId);
+  const [cycles, issues] = await Promise.all([
+    getCyclesAction(projectId),
+    getIssuesAction(projectId, viewerToken)
+  ]);
   const isViewer = !!viewerToken && !session?.user;
 
-  return <ClientCyclesPage project={project} initialCycles={cycles} isViewer={isViewer} />;
+  return <ClientCyclesPage project={project} initialCycles={cycles} projectIssues={issues || []} isViewer={isViewer} />;
 }

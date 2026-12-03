@@ -1,29 +1,72 @@
-import { getRfcAction } from "../../../../../actions/rfcActions";
+import { getRfcSafeAction } from "../../../../../actions/rfcActions";
 import { getProjectByIdAction } from "../../../../../actions/projectActions";
 import { notFound } from "next/navigation";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "../../../../../lib/auth";
 import ClientRfcDetail from "../../../../../components/ClientRfcDetail";
+import {
+  canUserManageRfcs,
+  RfcDetailRecord,
+  RfcProjectContext,
+  RfcRouteFeedback,
+} from "../../../../../components/RfcShared";
 
-export async function generateMetadata(props: { params: Promise<{ rfcId: string }> }) {
-  const { rfcId } = await props.params;
-  return { title: `RFC ${rfcId} | Pillar` };
+export const metadata = {
+  title: "Request for Comments | Pillar",
+};
+
+interface SessionLike {
+  user?: { id?: string; email?: string | null; name?: string | null };
 }
 
-export default async function RfcDetailPage(props: { params: Promise<{ projectId: string, rfcId: string }>, searchParams: Promise<{ viewerToken?: string }> }) {
+export default async function RfcDetailPage(props: {
+  params: Promise<{ projectId: string; rfcId: string }>;
+  searchParams: Promise<{ viewerToken?: string }>;
+}) {
   const { projectId, rfcId } = await props.params;
   const { viewerToken } = await props.searchParams;
-  const session = await getServerSession(authOptions);
-  
-  const project = await getProjectByIdAction(projectId, viewerToken);
+  const session = (await getServerSession(authOptions)) as SessionLike | null;
+
+  const project = (await getProjectByIdAction(
+    projectId,
+    viewerToken
+  )) as RfcProjectContext | null;
   if (!project) notFound();
 
-  try {
-    const rfc = await getRfcAction(projectId, rfcId);
-    const isViewer = !!viewerToken && !session?.user;
+  const isViewer = !!viewerToken && !session?.user;
+  const rfcResult = await getRfcSafeAction<RfcDetailRecord>(
+    projectId,
+    rfcId,
+    viewerToken
+  );
 
-    return <ClientRfcDetail project={project} rfc={rfc} isViewer={isViewer} currentUser={session?.user} />;
-  } catch (error) {
-    notFound();
+  if (!rfcResult.ok || !rfcResult.data) {
+    if (rfcResult.errorKind === "not_found") {
+      notFound();
+    }
+
+    const kind =
+      isViewer || rfcResult.errorKind === "unauthorized"
+        ? "unauthorized"
+        : "error";
+
+    return (
+      <RfcRouteFeedback
+        kind={kind}
+        backHref={`/projects/${projectId}/rfcs`}
+        backLabel="Back to RFCs"
+      />
+    );
   }
+
+  const canManage = canUserManageRfcs(project, session?.user, isViewer);
+
+  return (
+    <ClientRfcDetail
+      project={project}
+      rfc={rfcResult.data}
+      canManage={canManage}
+      currentUserId={session?.user?.id || null}
+    />
+  );
 }

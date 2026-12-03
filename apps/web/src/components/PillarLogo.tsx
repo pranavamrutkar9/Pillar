@@ -12,7 +12,7 @@ interface PillarLogoProps {
 export default function PillarLogo({
   size = 24,
   showText = true,
-  textClassName = "font-semibold tracking-tight text-zinc-900 dark:text-zinc-100",
+  textClassName = "font-semibold tracking-tight text-foreground",
   className = "",
   href,
 }: PillarLogoProps) {

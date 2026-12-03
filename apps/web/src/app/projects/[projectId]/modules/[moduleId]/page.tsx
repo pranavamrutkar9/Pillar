@@ -1,65 +1,94 @@
-import { getModuleByIdAction, getModuleProgressAction } from "../../../../../actions/moduleActions";
+import { getModuleByIdAction, getModulesAction } from "../../../../../actions/moduleActions";
 import { getProjectByIdAction } from "../../../../../actions/projectActions";
+import { getCyclesAction } from "../../../../../actions/cycleActions";
 import { notFound } from "next/navigation";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "../../../../../lib/auth";
-import ClientIssuesPage from "../../../../../components/ClientIssuesPage";
 import { ProjectStoreProvider } from "../../../../../components/ProjectStore";
-import Link from "next/link";
+import ClientModuleDetailPage from "../../../../../components/ClientModuleDetailPage";
 
-export default async function ModuleDetailPage(props: { params: Promise<{ projectId: string, moduleId: string }>, searchParams: Promise<{ viewerToken?: string }> }) {
+interface MemberRecord {
+  userId: string;
+  role?: string;
+  user?: { email?: string | null };
+}
+
+interface ProjectWithMembers {
+  id: string;
+  name?: string;
+  slug?: string;
+  members?: MemberRecord[];
+  workspace?: { members?: MemberRecord[] };
+}
+
+interface SessionLike {
+  user?: { id?: string; email?: string | null };
+}
+
+const ROLE_WEIGHT: Record<string, number> = {
+  ADMIN: 3,
+  MEMBER: 2,
+  VIEWER: 1,
+};
+
+function canUserManageModules(
+  project: ProjectWithMembers,
+  session: SessionLike | null,
+  isViewer: boolean
+): boolean {
+  if (isViewer || !session?.user) return false;
+  const userId = session.user.id;
+  const userEmail = session.user.email;
+
+  const pMember = project.members?.find(
+    (m) => m.userId === userId || (userEmail && m.user?.email === userEmail)
+  );
+  const wMember = project.workspace?.members?.find(
+    (m) => m.userId === userId || (userEmail && m.user?.email === userEmail)
+  );
+
+  if (!pMember && !wMember) return true;
+
+  const pWeight = pMember?.role ? ROLE_WEIGHT[pMember.role] ?? 0 : 0;
+  const wWeight = wMember?.role ? ROLE_WEIGHT[wMember.role] ?? 0 : 0;
+  return Math.max(pWeight, wWeight) >= ROLE_WEIGHT.MEMBER;
+}
+
+export default async function ModuleDetailPage(props: {
+  params: Promise<{ projectId: string; moduleId: string }>;
+  searchParams: Promise<{ viewerToken?: string }>;
+}) {
   const { projectId, moduleId } = await props.params;
   const { viewerToken } = await props.searchParams;
-  const session = await getServerSession(authOptions);
-  
-  const project = await getProjectByIdAction(projectId, viewerToken);
-  const mod = await getModuleByIdAction(projectId, moduleId);
-  const progress = await getModuleProgressAction(projectId, moduleId);
-  
+  const session = (await getServerSession(authOptions)) as SessionLike | null;
+
+  const [project, mod, cycles, modules] = await Promise.all([
+    getProjectByIdAction(projectId, viewerToken) as Promise<ProjectWithMembers | null>,
+    getModuleByIdAction(projectId, moduleId, viewerToken),
+    getCyclesAction(projectId),
+    getModulesAction(projectId, viewerToken),
+  ]);
+
   if (!project || !mod) notFound();
 
   const isViewer = !!viewerToken && !session?.user;
+  const canManage = canUserManageModules(project, session, isViewer);
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center gap-4">
-        <Link href={`/projects/${projectId}/modules`} className="text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors">
-          &larr; Back to Modules
-        </Link>
-      </div>
-      
-      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg p-6 shadow-sm">
-        <div className="flex justify-between items-start gap-8">
-          <div className="flex-1">
-            <h1 className="text-2xl font-bold mb-2">{mod.name}</h1>
-            {mod.description && <p className="text-zinc-700 dark:text-zinc-300">{mod.description}</p>}
-          </div>
-          
-          {progress && (
-            <div className="w-64">
-              <div className="flex justify-between text-sm mb-2">
-                <span className="font-medium">Progress</span>
-                <span className="text-zinc-500">{progress.completed} of {progress.total} issues</span>
-              </div>
-              <div className="w-full bg-zinc-200 dark:bg-zinc-800 rounded-full h-2.5">
-                <div 
-                  className="bg-blue-600 h-2.5 rounded-full transition-all duration-500" 
-                  style={{ width: `${progress.percentage}%` }}
-                ></div>
-              </div>
-              <div className="mt-1 text-right text-xs font-bold text-blue-600 dark:text-blue-400">
-                {progress.percentage}%
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div>
-        <ProjectStoreProvider project={project} initialIssues={mod.issues || []} currentUser={session?.user} isViewer={isViewer}>
-          <ClientIssuesPage />
-        </ProjectStoreProvider>
-      </div>
-    </div>
+    <ProjectStoreProvider
+      project={project}
+      initialIssues={mod.issues || []}
+      currentUser={session?.user}
+      isViewer={!canManage}
+      scopedModuleId={mod.id}
+    >
+      <ClientModuleDetailPage
+        initialModule={mod}
+        cycles={cycles}
+        modules={modules}
+        canManage={canManage}
+        viewerToken={viewerToken}
+      />
+    </ProjectStoreProvider>
   );
 }

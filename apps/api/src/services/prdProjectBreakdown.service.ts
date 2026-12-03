@@ -1,9 +1,10 @@
 import { prisma } from "../db/client.js";
-import { redis } from "../lib/redis.js";
+import { redis, isRedisEnabled } from "../lib/redis.js";
 import { emit as publishToQueue } from "../events/eventBus.js";
 import { ProjectBreakdownOutput } from "../validators/prdBreakdown.schema.js";
 
 const redisGetSafe = async (key: string, timeoutMs = 2000): Promise<string | null> => {
+  if (!isRedisEnabled || !redis) return null;
   try {
     return await Promise.race([
       redis.get(key),
@@ -15,6 +16,7 @@ const redisGetSafe = async (key: string, timeoutMs = 2000): Promise<string | nul
 };
 
 const redisSetSafe = async (key: string, value: string, ttlSeconds = 86400, timeoutMs = 2000) => {
+  if (!isRedisEnabled || !redis) return;
   try {
     await Promise.race([
       redis.set(key, value, "EX", ttlSeconds),
