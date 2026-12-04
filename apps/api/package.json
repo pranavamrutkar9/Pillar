@@ -8,7 +8,8 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "start:worker": "node dist/worker.js"
+    "start:worker": "node dist/worker.js",
+    "backfill:contributions": "tsx src/scripts/backfillContributions.ts"
   },
   "keywords": [],
   "author": "",
