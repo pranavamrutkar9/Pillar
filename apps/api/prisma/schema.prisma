@@ -143,6 +143,7 @@ enum ProjectShowcasePolicy {
 model User {
   id              String   @id @default(cuid())
   email           String   @unique
+  name            String?
   username        String?  @unique
   avatarUrl       String?
   passwordHash    String?
@@ -924,14 +925,14 @@ model ModuleOwnershipHistory {
   id              String    @id @default(cuid())
   moduleId        String
   previousOwnerId String?
-  newOwnerId      String
+  newOwnerId      String?
   assignedBy      String
   assignedAt      DateTime  @default(now())
   revokedAt       DateTime?
 
   module        Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
   previousOwner User?  @relation("ModulePreviousOwner", fields: [previousOwnerId], references: [id], onDelete: SetNull)
-  newOwner      User   @relation("ModuleNewOwner", fields: [newOwnerId], references: [id], onDelete: Cascade)
+  newOwner      User?  @relation("ModuleNewOwner", fields: [newOwnerId], references: [id], onDelete: SetNull)
 
   @@index([moduleId, assignedAt])
   @@index([newOwnerId])
