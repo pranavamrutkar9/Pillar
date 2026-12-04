@@ -42,7 +42,7 @@ export const commentService = {
       mentionedUserIds = users.map(u => u.id);
     }
 
-    await eventService.emit('issue.commented', { issueId, comment: result, mentionedUserIds }, { projectId: issue.projectId, actorId: authorId });
+    await eventService.emit('issue.commented', { issueId, commentId: result.id, comment: result, mentionedUserIds }, { projectId: issue.projectId, actorId: authorId });
 
     return result;
   },

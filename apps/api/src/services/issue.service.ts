@@ -121,6 +121,7 @@ export const issueService = {
         (key) => (data as any)[key] !== undefined && (data as any)[key] !== (oldIssue as any)[key]
       );
 
+      let activityId: string | undefined;
       if (changedKeys.length > 0) {
         const oldValues: any = {};
         const newValues: any = {};
@@ -130,12 +131,13 @@ export const issueService = {
           newValues[key] = (newIssue as any)[key];
         });
 
-        await tx.issueActivity.create({
+        const activity = await tx.issueActivity.create({
           data: activityService.createActivityPayload(issueId, actorId, 'updated', oldValues, newValues),
         });
+        activityId = activity.id;
       }
 
-      return { oldIssue, newIssue, changedKeys };
+      return { oldIssue, newIssue, changedKeys, activityId };
     });
 
     if (result.changedKeys.length > 0) {
@@ -148,6 +150,7 @@ export const issueService = {
 
       await eventService.emit('issue.updated', { 
         issueId, 
+        activityId: result.activityId,
         changes: changedValues,
         cycleId: result.newIssue.cycleId,
         estimate: result.newIssue.estimate
@@ -198,17 +201,20 @@ export const issueService = {
       });
 
       // Compute changed fields for activity logging
+      let activityId: string | undefined;
       if (oldIssue.statusId !== statusId) {
-        await tx.issueActivity.create({
+        const activity = await tx.issueActivity.create({
           data: activityService.createActivityPayload(issueId, actorId, 'updated', { statusId: oldIssue.statusId }, { statusId: newIssue.statusId }),
         });
+        activityId = activity.id;
       }
 
-      return { oldIssue, newIssue };
+      return { oldIssue, newIssue, activityId };
     });
 
     await eventService.emit('issue.moved', { 
       issueId, 
+      activityId: result.activityId,
       changes: { statusId, position },
       cycleId: result.newIssue.cycleId,
       estimate: result.newIssue.estimate

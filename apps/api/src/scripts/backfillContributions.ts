@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { ContributionType, Prisma, PrismaClient } from '@prisma/client';
+import { toUtcDateKey, toUtcMidnightDate } from '../lib/utcDate.js';
 
 interface StagedContribution {
   userId: string;
@@ -55,14 +56,6 @@ function createEmptyStats(): Record<ContributionType, TypeStats> {
 
 function addSkip(stat: TypeStats, reason: string): void {
   stat.skipped[reason] = (stat.skipped[reason] ?? 0) + 1;
-}
-
-function toUtcDateKey(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
-function parseUtcDate(dateKey: string): Date {
-  return new Date(`${dateKey}T00:00:00.000Z`);
 }
 
 function extractStatusId(newValue: Prisma.JsonValue | null): string | null {
@@ -166,7 +159,7 @@ async function main() {
         type: ContributionType.ADR_AUTHORED,
         sourceId: adr.id,
         occurredAt: adr.createdAt,
-        metadata: { title: adr.title, status: adr.status },
+        metadata: { adrId: adr.id },
       });
     }
 
@@ -193,7 +186,7 @@ async function main() {
         type: ContributionType.RFC_AUTHORED,
         sourceId: rfc.id,
         occurredAt: rfc.createdAt,
-        metadata: { title: rfc.title, status: rfc.status },
+        metadata: { rfcId: rfc.id },
       });
     }
 
@@ -223,7 +216,7 @@ async function main() {
         type: ContributionType.COMMENT_CREATED,
         sourceId: comment.id,
         occurredAt: comment.createdAt,
-        metadata: { issueId: comment.issueId },
+        metadata: { issueId: comment.issueId, commentId: comment.id },
       });
     }
 
@@ -293,8 +286,6 @@ async function main() {
           issueId: act.issue.id,
           activityId: act.id,
           sequenceId: act.issue.sequenceId,
-          title: act.issue.title,
-          priority: act.issue.priority,
         },
       });
     }
@@ -352,8 +343,8 @@ async function main() {
             sourceId: pr.id,
             occurredAt: pr.createdAt,
             metadata: {
+              pullRequestId: pr.id,
               number: pr.number,
-              repoFullName: pr.repository.fullName,
               additions: pr.additions,
               deletions: pr.deletions,
             },
@@ -389,8 +380,8 @@ async function main() {
               sourceId: pr.id,
               occurredAt: pr.mergedAt,
               metadata: {
+                pullRequestId: pr.id,
                 number: pr.number,
-                repoFullName: pr.repository.fullName,
               },
             });
           }
@@ -440,7 +431,6 @@ async function main() {
           pullRequestId: link.pullRequestId,
           issueId: link.issueId,
           number: link.pullRequest.number,
-          repoFullName: link.pullRequest.repository.fullName,
           linkedBy: link.linkedBy,
         },
       });
@@ -470,7 +460,6 @@ async function main() {
         occurredAt: hist.assignedAt,
         metadata: {
           moduleId: hist.moduleId,
-          moduleName: hist.module.name,
         },
       });
     }
@@ -584,10 +573,7 @@ async function main() {
             const summaryData = grouped.map((g) => ({
               userId: g.userId,
               projectId: g.projectId,
-              date:
-                g.utcDate instanceof Date
-                  ? parseUtcDate(toUtcDateKey(g.utcDate))
-                  : parseUtcDate(String(g.utcDate).slice(0, 10)),
+              date: toUtcMidnightDate(g.utcDate),
               count: Number(g.count),
               issuesClosed: Number(g.issuesClosed),
               adrsAuthored: Number(g.adrsAuthored),
