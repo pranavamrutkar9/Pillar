@@ -18,7 +18,7 @@ router.get('/', asyncHandler(async (req, res) => {
 
 router.get('/:id', asyncHandler(async (req, res) => {
   const projectId = req.params.projectId as string;
-  const adr = await adrService.getAdrById(req.params.id, projectId);
+  const adr = await adrService.getAdrById(req.params.id as string, projectId);
   return successResponse(res, adr);
 }));
 
@@ -46,7 +46,7 @@ router.patch('/:id/status', asyncHandler(async (req, res) => {
   const projectId = req.params.projectId as string;
   const actorId = req.user!.id;
   const { status } = updateStatusSchema.parse(req.body);
-  const adr = await adrService.updateStatus(req.params.id, projectId, actorId, status);
+  const adr = await adrService.updateStatus(req.params.id as string, projectId, actorId, status);
   return successResponse(res, adr);
 }));
 
@@ -58,7 +58,7 @@ router.post('/:id/supersede', asyncHandler(async (req, res) => {
   const projectId = req.params.projectId as string;
   const actorId = req.user!.id;
   const { replacementAdrId } = supersedeSchema.parse(req.body);
-  const adr = await adrService.supersedeAdr(projectId, actorId, req.params.id, replacementAdrId);
+  const adr = await adrService.supersedeAdr(projectId, actorId, req.params.id as string, replacementAdrId);
   return successResponse(res, adr);
 }));
 
@@ -73,9 +73,9 @@ router.post('/:id/link', asyncHandler(async (req, res) => {
   const { type, targetId } = linkSchema.parse(req.body);
   
   if (type === 'issue') {
-    await adrService.linkIssue(req.params.id, targetId, projectId, actorId);
+    await adrService.linkIssue(req.params.id as string, targetId, projectId, actorId);
   } else if (type === 'module') {
-    await adrService.linkModule(req.params.id, targetId, projectId, actorId);
+    await adrService.linkModule(req.params.id as string, targetId, projectId, actorId);
   }
   
   return successResponse(res, { success: true });

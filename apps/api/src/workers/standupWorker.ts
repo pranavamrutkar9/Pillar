@@ -2,10 +2,10 @@ import { Worker, Queue } from "bullmq";
 import { prisma } from "../db/client.js";
 import { standupService } from "../services/standup.service.js";
 import { toZonedTime, format } from "date-fns-tz";
-import IORedis from "ioredis";
+import { Redis } from "ioredis";
 
 // Reuse the existing redis connection from BullMQ setup if possible, or create a new one.
-const connection = new IORedis(process.env.REDIS_URL || "redis://localhost:6379", {
+const connection = new Redis(process.env.REDIS_URL || "redis://localhost:6379", {
   maxRetriesPerRequest: null,
 });
 

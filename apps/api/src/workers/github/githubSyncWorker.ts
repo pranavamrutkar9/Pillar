@@ -27,11 +27,6 @@ export async function handleSyncEvent(eventType: string, payload: any) {
     }
   });
 
-  await prisma.githubRepository.update({
-    where: { id: repoRecord.id },
-    data: { syncStatus: "SYNCING" }
-  });
-
   try {
     let prsCount = 0;
     
@@ -112,11 +107,6 @@ export async function handleSyncEvent(eventType: string, payload: any) {
       }
     });
 
-    await prisma.githubRepository.update({
-      where: { id: repoRecord.id },
-      data: { syncStatus: "SUCCESS", lastSyncAt: new Date() }
-    });
-
   } catch (error: any) {
     console.error("[GithubSyncWorker] Error syncing repo", error);
     
@@ -128,11 +118,6 @@ export async function handleSyncEvent(eventType: string, payload: any) {
         finishedAt: new Date(),
         error: error.message
       }
-    });
-
-    await prisma.githubRepository.update({
-      where: { id: repoRecord.id },
-      data: { syncStatus: "FAILED" }
     });
   }
 }

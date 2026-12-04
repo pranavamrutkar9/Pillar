@@ -1,2 +1,2 @@
 -- AlterTable
-ALTER TABLE "Project" ADD COLUMN "nextIssueSequence" INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE "projects" ADD COLUMN "nextIssueSequence" INTEGER NOT NULL DEFAULT 1;

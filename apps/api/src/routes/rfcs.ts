@@ -18,7 +18,7 @@ router.get('/', asyncHandler(async (req, res) => {
 
 router.get('/:id', asyncHandler(async (req, res) => {
   const projectId = req.params.projectId as string;
-  const rfc = await rfcService.getRfcById(req.params.id, projectId);
+  const rfc = await rfcService.getRfcById(req.params.id as string, projectId);
   return successResponse(res, rfc);
 }));
 
@@ -43,7 +43,7 @@ router.patch('/:id/status', asyncHandler(async (req, res) => {
   const projectId = req.params.projectId as string;
   const actorId = req.user!.id;
   const { status } = updateStatusSchema.parse(req.body);
-  const rfc = await rfcService.updateStatus(req.params.id, projectId, actorId, status);
+  const rfc = await rfcService.updateStatus(req.params.id as string, projectId, actorId, status);
   return successResponse(res, rfc);
 }));
 
@@ -56,7 +56,7 @@ const addSectionSchema = z.object({
 router.post('/:id/sections', asyncHandler(async (req, res) => {
   const projectId = req.params.projectId as string;
   const data = addSectionSchema.parse(req.body);
-  const section = await rfcService.addSection(req.params.id, projectId, data);
+  const section = await rfcService.addSection(req.params.id as string, projectId, data);
   return successResponse(res, section, 201);
 }));
 
@@ -69,7 +69,7 @@ router.post('/:id/sections/:sectionId/comments', asyncHandler(async (req, res) =
   const projectId = req.params.projectId as string;
   const actorId = req.user!.id;
   const { content, parentId } = addCommentSchema.parse(req.body);
-  const comment = await rfcService.addSectionComment(req.params.sectionId, projectId, actorId, content, parentId);
+  const comment = await rfcService.addSectionComment(req.params.sectionId as string, projectId, actorId, content, parentId);
   return successResponse(res, comment, 201);
 }));
 
@@ -81,7 +81,7 @@ router.post('/:id/vote', asyncHandler(async (req, res) => {
   const projectId = req.params.projectId as string;
   const actorId = req.user!.id;
   const { vote } = voteSchema.parse(req.body);
-  const voteRecord = await rfcService.castVote(req.params.id, projectId, actorId, vote);
+  const voteRecord = await rfcService.castVote(req.params.id as string, projectId, actorId, vote);
   return successResponse(res, voteRecord);
 }));
 
@@ -92,14 +92,14 @@ const addTaskSchema = z.object({
 router.post('/:id/tasks', asyncHandler(async (req, res) => {
   const projectId = req.params.projectId as string;
   const { description } = addTaskSchema.parse(req.body);
-  const task = await rfcService.addImplementationTask(req.params.id, projectId, description);
+  const task = await rfcService.addImplementationTask(req.params.id as string, projectId, description);
   return successResponse(res, task, 201);
 }));
 
 router.post('/:id/spawn-issues', asyncHandler(async (req, res) => {
   const projectId = req.params.projectId as string;
   const actorId = req.user!.id;
-  const issues = await rfcService.spawnIssuesFromRfc(req.params.id, projectId, actorId);
+  const issues = await rfcService.spawnIssuesFromRfc(req.params.id as string, projectId, actorId);
   return successResponse(res, issues, 201);
 }));
 

@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum WorkspaceRole {
@@ -116,34 +117,65 @@ enum LinkType {
   MANUAL
 }
 
-model User {
-  id             String   @id @default(cuid())
-  email          String   @unique
-  username       String?  @unique
-  avatarUrl      String?
-  passwordHash   String?
-  githubId       String?  @unique
-  githubUsername String?
-  createdAt      DateTime @default(now())
+enum ContributionType {
+  ISSUE_CLOSED
+  ADR_AUTHORED
+  RFC_AUTHORED
+  PR_AUTHORED
+  PR_MERGED
+  PR_LINKED
+  MODULE_OWNED
+  COMMENT_CREATED
+}
 
-  ownedWorkspaces    Workspace[]         @relation("WorkspaceOwner")
-  workspaceMembers   WorkspaceMember[]
-  invitesSent        Invite[]            @relation("InviteSender")
-  projectsCreated    Project[]           @relation("ProjectCreator")
-  projectMembers     ProjectMember[]
-  issuesAssigned     Issue[]             @relation("IssueAssignee")
-  issuesCreated      Issue[]             @relation("IssueCreator")
-  issueActivities    IssueActivity[]     @relation("ActivityActor")
-  comments           Comment[]           @relation("CommentAuthor")
-  adrsAuthored       Adr[]               @relation("AdrAuthor")
-  rfcsAuthored       Rfc[]               @relation("RfcAuthor")
-  rfcVotes           RfcVote[]
-  rfcSectionComments RfcSectionComment[] @relation("RfcSectionCommentAuthor")
-  events             Event[]             @relation("EventActor")
-  notifications      Notification[]      @relation("UserNotifications")
-  notificationsActed Notification[]      @relation("NotificationActor")
-  projectShares      ProjectShare[]
-  standups           Standup[]
+enum ProfileProjectVisibility {
+  PUBLIC
+  ANONYMIZED
+  PRIVATE
+}
+
+enum ProjectShowcasePolicy {
+  NONE
+  ANONYMIZED_ONLY
+  PUBLIC_ALLOWED
+}
+
+model User {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  username        String?  @unique
+  avatarUrl       String?
+  passwordHash    String?
+  githubId        String?  @unique
+  githubUsername  String?
+  isProfilePublic Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  ownedWorkspaces        Workspace[]              @relation("WorkspaceOwner")
+  workspaceMembers       WorkspaceMember[]
+  invitesSent            Invite[]                 @relation("InviteSender")
+  projectsCreated        Project[]                @relation("ProjectCreator")
+  projectMembers         ProjectMember[]
+  issuesAssigned         Issue[]                  @relation("IssueAssignee")
+  issuesCreated          Issue[]                  @relation("IssueCreator")
+  issueActivities        IssueActivity[]          @relation("ActivityActor")
+  comments               Comment[]                @relation("CommentAuthor")
+  adrsAuthored           Adr[]                    @relation("AdrAuthor")
+  rfcsAuthored           Rfc[]                    @relation("RfcAuthor")
+  rfcVotes               RfcVote[]
+  rfcSectionComments     RfcSectionComment[]      @relation("RfcSectionCommentAuthor")
+  events                 Event[]                  @relation("EventActor")
+  notifications          Notification[]           @relation("UserNotifications")
+  notificationsActed     Notification[]           @relation("NotificationActor")
+  projectShares          ProjectShare[]
+  standups               Standup[]
+  contributions          Contribution[]
+  dailySummaries         DailyContributionSummary[]
+  projectPrivacy         UserProjectPrivacy[]
+  usernameRedirects      UsernameRedirect[]
+  modulesOwned           Module[]                 @relation("CurrentModuleOwner")
+  modulesOwnedHistory    ModuleOwnershipHistory[] @relation("ModuleNewOwner")
+  modulesPreviousHistory ModuleOwnershipHistory[] @relation("ModulePreviousOwner")
 
   @@map("users")
 }
@@ -202,35 +234,40 @@ model Invite {
 }
 
 model Project {
-  id                   String        @id @default(cuid())
+  id                   String                @id @default(cuid())
   workspaceId          String
   name                 String
   slug                 String
   description          String?
-  status               ProjectStatus @default(ACTIVE)
-  isHackathonMode      Boolean       @default(false)
+  status               ProjectStatus         @default(ACTIVE)
+  isHackathonMode      Boolean               @default(false)
   deadline             DateTime?
   githubRepoId         String?
   githubRepositoryId   String?
   githubMergedStatusId String?
-  nextIssueSequence    Int           @default(1)
+  nextIssueSequence    Int                   @default(1)
+  showcasePolicy       ProjectShowcasePolicy @default(NONE)
+  techStack            String[]              @default([])
   createdBy            String
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   creator   User      @relation("ProjectCreator", fields: [createdBy], references: [id])
 
-  members       ProjectMember[]
-  issueStatuses IssueStatus[]
-  issues        Issue[]
-  issueLabels   IssueLabel[]
-  modules       Module[]
-  cycles        Cycle[]
-  adrs          Adr[]
-  rfcs          Rfc[]
-  events        Event[]
-  projectShares ProjectShare[]
+  members        ProjectMember[]
+  issueStatuses  IssueStatus[]
+  issues         Issue[]
+  issueLabels    IssueLabel[]
+  modules        Module[]
+  cycles         Cycle[]
+  adrs           Adr[]
+  rfcs           Rfc[]
+  events         Event[]
+  projectShares  ProjectShare[]
+  contributions  Contribution[]
+  dailySummaries DailyContributionSummary[]
+  projectPrivacy UserProjectPrivacy[]
 
   @@unique([workspaceId, slug])
   @@index([workspaceId])
@@ -388,16 +425,20 @@ model Module {
   projectId   String
   name        String
   description String?
+  ownerId     String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  project   Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  issues    Issue[]
-  AdrModule AdrModule[]
-  RfcModule RfcModule[]
+  project          Project                  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  owner            User?                    @relation("CurrentModuleOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  issues           Issue[]
+  AdrModule        AdrModule[]
+  RfcModule        RfcModule[]
+  ownershipHistory ModuleOwnershipHistory[]
 
   @@index([projectId])
+  @@index([ownerId])
   @@map("modules")
 }
 
@@ -799,4 +840,100 @@ model Standup {
 
   @@unique([workspaceId, userId, date])
   @@map("standups")
+}
+
+model Contribution {
+  id         String           @id @default(cuid())
+  userId     String
+  projectId  String
+  type       ContributionType
+  sourceId   String
+  occurredAt DateTime
+  metadata   Json?
+  createdAt  DateTime         @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type, sourceId])
+  @@index([userId, occurredAt])
+  @@index([projectId, occurredAt])
+  @@map("contributions")
+}
+
+model DailyContributionSummary {
+  id           String   @id @default(cuid())
+  userId       String
+  projectId    String
+  date         DateTime @db.Date
+  count        Int      @default(0)
+  issuesClosed Int      @default(0)
+  adrsAuthored Int      @default(0)
+  rfcsAuthored Int      @default(0)
+  prsAuthored  Int      @default(0)
+  prsMerged    Int      @default(0)
+  prsLinked    Int      @default(0)
+  modulesOwned Int      @default(0)
+  comments     Int      @default(0)
+  updatedAt    DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, projectId, date])
+  @@index([userId, date])
+  @@index([projectId, date])
+  @@map("daily_contribution_summaries")
+}
+
+model UserProjectPrivacy {
+  id               String                   @id @default(cuid())
+  userId           String
+  projectId        String
+  visibility       ProfileProjectVisibility @default(PRIVATE)
+  showRole         Boolean                  @default(false)
+  showIssues       Boolean                  @default(false)
+  showAdrs         Boolean                  @default(false)
+  showPullRequests Boolean                  @default(false)
+  showModules      Boolean                  @default(false)
+  includeInHeatmap Boolean                  @default(false)
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, projectId])
+  @@index([userId])
+  @@map("user_project_privacy")
+}
+
+model UsernameRedirect {
+  id               String   @id @default(cuid())
+  userId           String
+  previousUsername String   @unique
+  createdAt        DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([previousUsername])
+  @@map("username_redirects")
+}
+
+model ModuleOwnershipHistory {
+  id              String    @id @default(cuid())
+  moduleId        String
+  previousOwnerId String?
+  newOwnerId      String
+  assignedBy      String
+  assignedAt      DateTime  @default(now())
+  revokedAt       DateTime?
+
+  module        Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  previousOwner User?  @relation("ModulePreviousOwner", fields: [previousOwnerId], references: [id], onDelete: SetNull)
+  newOwner      User   @relation("ModuleNewOwner", fields: [newOwnerId], references: [id], onDelete: Cascade)
+
+  @@index([moduleId, assignedAt])
+  @@index([newOwnerId])
+  @@map("module_ownership_history")
 }
