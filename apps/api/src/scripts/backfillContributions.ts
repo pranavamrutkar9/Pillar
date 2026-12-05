@@ -253,6 +253,51 @@ async function main() {
       }
 
       if (act.action === 'STATUS_UPDATED') {
+        const newValObj =
+          act.newValue && typeof act.newValue === 'object' && !Array.isArray(act.newValue)
+            ? (act.newValue as Record<string, unknown>)
+            : null;
+
+        if (newValObj?.autoClosedByPr === true) {
+          stats.ISSUE_CLOSED.candidates += 1;
+          const creditedUserId =
+            typeof newValObj.creditedUserId === 'string' && newValObj.creditedUserId.length > 0
+              ? newValObj.creditedUserId
+              : null;
+
+          if (!creditedUserId || !validUserIds.has(creditedUserId)) {
+            addSkip(stats.ISSUE_CLOSED, 'auto-closed by PR without valid creditedUserId');
+            unattributedAutoCloses += 1;
+            continue;
+          }
+          if (!act.issue?.projectId) {
+            addSkip(stats.ISSUE_CLOSED, 'missing issue projectId');
+            continue;
+          }
+
+          const actorIssueKey = `${creditedUserId}::${act.issueId}`;
+          if (seenClosureByActorIssue.has(actorIssueKey)) {
+            addSkip(stats.ISSUE_CLOSED, 'duplicate closure for (actorId, issueId)');
+            continue;
+          }
+          seenClosureByActorIssue.add(actorIssueKey);
+          creditedIssueIds.add(act.issueId);
+
+          staged.push({
+            userId: creditedUserId,
+            projectId: act.issue.projectId,
+            type: ContributionType.ISSUE_CLOSED,
+            sourceId: act.issue.id,
+            occurredAt: act.createdAt,
+            metadata: {
+              issueId: act.issue.id,
+              activityId: act.id,
+              sequenceId: act.issue.sequenceId,
+            },
+          });
+          continue;
+        }
+
         unattributedAutoCloses += 1;
         continue;
       }

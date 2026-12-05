@@ -55,6 +55,24 @@ export async function handleSyncEvent(eventType: string, payload: any) {
       if (pr.draft) state = "DRAFT";
       if (pr.merged_at) state = "MERGED";
 
+      let mergedBy: string | undefined;
+      if (pr.merged_at) {
+        const existingPr = await prisma.pullRequest.findUnique({
+          where: { githubId: pr.id.toString() },
+          select: { mergedBy: true }
+        });
+        if (!existingPr || existingPr.mergedBy === null) {
+          try {
+            const fullPr = await pullRequest.get(actualInstallationId, owner, repo, pr.number);
+            if (fullPr?.merged_by?.login) {
+              mergedBy = fullPr.merged_by.login;
+            }
+          } catch (err: any) {
+            console.warn(`[GithubSyncWorker] Failed to fetch merged_by for PR #${pr.number}:`, err?.message || err);
+          }
+        }
+      }
+
       const internalPr = await prisma.pullRequest.upsert({
         where: { githubId: pr.id.toString() },
         update: {
@@ -63,6 +81,7 @@ export async function handleSyncEvent(eventType: string, payload: any) {
           state,
           merged: !!pr.merged_at,
           mergedAt: pr.merged_at ? new Date(pr.merged_at) : null,
+          ...(mergedBy !== undefined ? { mergedBy } : {}),
           headBranch: pr.head.ref,
           baseBranch: pr.base.ref,
           headSha: pr.head.sha,
@@ -81,12 +100,15 @@ export async function handleSyncEvent(eventType: string, payload: any) {
           authorAvatarUrl: pr.user?.avatar_url,
           merged: !!pr.merged_at,
           mergedAt: pr.merged_at ? new Date(pr.merged_at) : null,
+          ...(mergedBy !== undefined ? { mergedBy } : {}),
           headBranch: pr.head.ref,
           baseBranch: pr.base.ref,
           headSha: pr.head.sha,
           baseSha: pr.base.sha
         }
       });
+
+      await publishToQueue("pr.persisted", { pullRequestId: internalPr.id });
 
       // Manually trigger link worker logic for each PR during sync
       await publishToQueue("github.pr.opened", {

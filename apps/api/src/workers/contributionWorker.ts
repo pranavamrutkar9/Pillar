@@ -12,6 +12,13 @@ function extractStatusId(value: Prisma.JsonValue | null | undefined): string | n
   return typeof statusId === 'string' && statusId.length > 0 ? statusId : null;
 }
 
+function asJsonObject(value: Prisma.JsonValue | null | undefined): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return null;
+  }
+  return value as Record<string, unknown>;
+}
+
 export async function processContributionJob(eventType: string, payload: any): Promise<void> {
   if (eventType === 'issue.updated' || eventType === 'issue.moved') {
     const activityId = payload?.activityId;
@@ -32,7 +39,18 @@ export async function processContributionJob(eventType: string, payload: any): P
       },
     });
 
-    if (!activity || activity.action !== 'updated' || !activity.issue) {
+    if (!activity || !activity.issue) {
+      return;
+    }
+
+    const newValObj = asJsonObject(activity.newValue);
+    const isAutoClosedByPr = newValObj?.autoClosedByPr === true;
+
+    if (isAutoClosedByPr) {
+      if (activity.action !== 'STATUS_UPDATED' && activity.action !== 'updated') {
+        return;
+      }
+    } else if (activity.action !== 'updated') {
       return;
     }
 
@@ -57,8 +75,18 @@ export async function processContributionJob(eventType: string, payload: any): P
       return;
     }
 
+    const creditedUserId = isAutoClosedByPr
+      ? typeof newValObj?.creditedUserId === 'string' && newValObj.creditedUserId.length > 0
+        ? newValObj.creditedUserId
+        : null
+      : activity.actorId;
+
+    if (!creditedUserId) {
+      return;
+    }
+
     await contributionService.record({
-      userId: activity.actorId,
+      userId: creditedUserId,
       projectId: activity.issue.projectId,
       type: ContributionType.ISSUE_CLOSED,
       sourceId: activity.issue.id,
@@ -151,6 +179,156 @@ export async function processContributionJob(eventType: string, payload: any): P
       metadata: {
         issueId: comment.issueId,
         commentId: comment.id,
+      },
+    });
+    return;
+  }
+
+  if (eventType === 'pr.persisted') {
+    const pullRequestId = payload?.pullRequestId;
+    if (!pullRequestId || typeof pullRequestId !== 'string') {
+      return;
+    }
+
+    const pr = await prisma.pullRequest.findUnique({
+      where: { id: pullRequestId },
+      select: {
+        id: true,
+        number: true,
+        repositoryId: true,
+        authorGithubId: true,
+        additions: true,
+        deletions: true,
+        createdAt: true,
+        merged: true,
+        mergedAt: true,
+        mergedBy: true,
+      },
+    });
+    if (!pr) {
+      return;
+    }
+
+    const matchedProjects = await prisma.project.findMany({
+      where: { githubRepositoryId: pr.repositoryId },
+      select: { id: true },
+    });
+
+    if (matchedProjects.length !== 1) {
+      console.warn(
+        `[ContributionWorker] Skipping pr.persisted ${pr.id}: expected 1 project for repositoryId=${pr.repositoryId}, found ${matchedProjects.length}`
+      );
+      return;
+    }
+
+    const projectId = matchedProjects[0].id;
+
+    if (pr.authorGithubId) {
+      const author = await prisma.user.findUnique({
+        where: { githubId: pr.authorGithubId },
+        select: { id: true },
+      });
+      if (author) {
+        await contributionService.record({
+          userId: author.id,
+          projectId,
+          type: ContributionType.PR_AUTHORED,
+          sourceId: pr.id,
+          occurredAt: pr.createdAt,
+          metadata: {
+            pullRequestId: pr.id,
+            number: pr.number,
+            additions: pr.additions,
+            deletions: pr.deletions,
+          },
+        });
+      }
+    }
+
+    if (pr.merged && pr.mergedAt && pr.mergedBy && pr.mergedBy.trim().length > 0) {
+      const merger = await prisma.user.findFirst({
+        where: {
+          githubUsername: { equals: pr.mergedBy.trim(), mode: 'insensitive' },
+          githubId: { not: null },
+        },
+        select: { id: true },
+      });
+      if (merger) {
+        await contributionService.record({
+          userId: merger.id,
+          projectId,
+          type: ContributionType.PR_MERGED,
+          sourceId: pr.id,
+          occurredAt: pr.mergedAt,
+          metadata: {
+            pullRequestId: pr.id,
+            number: pr.number,
+          },
+        });
+      }
+    }
+    return;
+  }
+
+  if (eventType === 'pr.linked_to_issue') {
+    const pullRequestId = payload?.pullRequestId;
+    const issueId = payload?.issueId;
+    if (
+      !pullRequestId ||
+      typeof pullRequestId !== 'string' ||
+      !issueId ||
+      typeof issueId !== 'string'
+    ) {
+      return;
+    }
+
+    const link = await prisma.pullRequestIssue.findUnique({
+      where: {
+        pullRequestId_issueId: { pullRequestId, issueId },
+      },
+      select: {
+        pullRequestId: true,
+        issueId: true,
+        linkedBy: true,
+        pullRequest: {
+          select: {
+            id: true,
+            number: true,
+            authorGithubId: true,
+            createdAt: true,
+          },
+        },
+        issue: {
+          select: {
+            id: true,
+            projectId: true,
+          },
+        },
+      },
+    });
+    if (!link || !link.pullRequest || !link.issue || !link.pullRequest.authorGithubId) {
+      return;
+    }
+
+    const prAuthor = await prisma.user.findUnique({
+      where: { githubId: link.pullRequest.authorGithubId },
+      select: { id: true },
+    });
+    if (!prAuthor) {
+      return;
+    }
+
+    await contributionService.record({
+      userId: prAuthor.id,
+      projectId: link.issue.projectId,
+      type: ContributionType.PR_LINKED,
+      sourceId: `${link.pullRequestId}_${link.issueId}`,
+      occurredAt: link.pullRequest.createdAt,
+      metadata: {
+        pullRequestId: link.pullRequestId,
+        issueId: link.issueId,
+        number: link.pullRequest.number,
+        linkedBy: link.linkedBy,
       },
     });
     return;

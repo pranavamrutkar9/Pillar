@@ -1,4 +1,5 @@
 import { prisma } from "../../db/client.js";
+import { emit as publishToQueue } from "../../events/eventBus.js";
 
 export async function handleLinkEvent(eventType: string, payload: any) {
   // Only process PR events
@@ -19,6 +20,10 @@ export async function handleLinkEvent(eventType: string, payload: any) {
     if (raw.draft) state = "DRAFT";
     if (raw.merged_at || raw.merged) state = "MERGED";
 
+    const mergedBy =
+      (typeof payload?.mergedBy === "string" && payload.mergedBy.trim() ? payload.mergedBy.trim() : undefined) ??
+      (typeof raw.merged_by?.login === "string" && raw.merged_by.login.trim() ? raw.merged_by.login.trim() : undefined);
+
     const internalPr = await prisma.pullRequest.upsert({
       where: { githubId: pullRequestId },
       update: {
@@ -27,6 +32,7 @@ export async function handleLinkEvent(eventType: string, payload: any) {
         state,
         merged: !!(raw.merged_at || raw.merged),
         mergedAt: raw.merged_at ? new Date(raw.merged_at) : null,
+        ...(mergedBy !== undefined ? { mergedBy } : {}),
         headBranch: raw.head?.ref || "",
         baseBranch: raw.base?.ref || "",
         headSha: raw.head?.sha || "",
@@ -45,6 +51,7 @@ export async function handleLinkEvent(eventType: string, payload: any) {
         authorAvatarUrl: raw.user?.avatar_url || "",
         merged: !!(raw.merged_at || raw.merged),
         mergedAt: raw.merged_at ? new Date(raw.merged_at) : null,
+        ...(mergedBy !== undefined ? { mergedBy } : {}),
         headBranch: raw.head?.ref || "",
         baseBranch: raw.base?.ref || "",
         headSha: raw.head?.sha || "",
@@ -52,6 +59,8 @@ export async function handleLinkEvent(eventType: string, payload: any) {
       }
     });
     internalPrId = internalPr.id;
+
+    await publishToQueue("pr.persisted", { pullRequestId: internalPr.id });
   } else {
     // Fallback if raw is missing (e.g. from manual sync trigger)
     const existingPr = await prisma.pullRequest.findUnique({
@@ -91,18 +100,23 @@ export async function handleLinkEvent(eventType: string, payload: any) {
     });
 
     if (issue) {
-      // Upsert link
-      await prisma.pullRequestIssue.upsert({
-        where: {
-          pullRequestId_issueId: { pullRequestId: internalPrId, issueId: issue.id }
-        },
-        update: {},
-        create: {
-          pullRequestId: internalPrId,
-          issueId: issue.id,
-          linkedBy: "AUTO"
-        }
+      const linkResult = await prisma.pullRequestIssue.createMany({
+        data: [
+          {
+            pullRequestId: internalPrId,
+            issueId: issue.id,
+            linkedBy: "AUTO"
+          }
+        ],
+        skipDuplicates: true
       });
+
+      if (linkResult.count === 1) {
+        await publishToQueue("pr.linked_to_issue", {
+          pullRequestId: internalPrId,
+          issueId: issue.id
+        });
+      }
     }
   }
 }
