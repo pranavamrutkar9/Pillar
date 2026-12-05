@@ -9,6 +9,7 @@ export async function handleLinkEvent(eventType: string, payload: any) {
   if (!pullRequestId || !repositoryId) return;
 
   let internalPrId: string | null = null;
+  let internalRepoId: string | null = null;
 
   // Find the internal repository
   const repo = await prisma.githubRepository.findUnique({
@@ -16,6 +17,7 @@ export async function handleLinkEvent(eventType: string, payload: any) {
   });
 
   if (repo && raw) {
+    internalRepoId = repo.id;
     let state = raw.state?.toUpperCase() || "OPEN";
     if (raw.draft) state = "DRAFT";
     if (raw.merged_at || raw.merged) state = "MERGED";
@@ -66,10 +68,19 @@ export async function handleLinkEvent(eventType: string, payload: any) {
     const existingPr = await prisma.pullRequest.findUnique({
       where: { githubId: pullRequestId }
     });
-    if (existingPr) internalPrId = existingPr.id;
+    if (existingPr) {
+      internalPrId = existingPr.id;
+      internalRepoId = existingPr.repositoryId;
+    }
   }
 
-  if (!internalPrId) return;
+  if (!internalPrId || !internalRepoId) return;
+
+  // Require the repository to be linked to at least one Pillar project
+  const linkedProjectCount = await prisma.project.count({
+    where: { githubRepositoryId: internalRepoId }
+  });
+  if (linkedProjectCount === 0) return;
 
   const textToParse = `${title || ""} ${body || ""}`;
   
@@ -91,11 +102,14 @@ export async function handleLinkEvent(eventType: string, payload: any) {
     const sequenceId = parseInt(sequenceIdStr, 10);
     if (isNaN(sequenceId)) continue;
 
-    // Find the issue
+    // Find the issue only within projects linked to this PR's internal repository
     const issue = await prisma.issue.findFirst({
       where: {
         sequenceId,
-        project: { slug: projectSlug }
+        project: {
+          slug: projectSlug,
+          githubRepositoryId: internalRepoId
+        }
       }
     });
 

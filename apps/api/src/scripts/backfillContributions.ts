@@ -229,6 +229,7 @@ async function main() {
         issueId: true,
         actorId: true,
         action: true,
+        oldValue: true,
         newValue: true,
         createdAt: true,
         issue: {
@@ -252,6 +253,9 @@ async function main() {
         continue;
       }
 
+      const oldStatusId = extractStatusId(act.oldValue);
+      const oldIsDone = oldStatusId ? doneStatusIds.has(oldStatusId) : false;
+
       if (act.action === 'STATUS_UPDATED') {
         const newValObj =
           act.newValue && typeof act.newValue === 'object' && !Array.isArray(act.newValue)
@@ -259,6 +263,9 @@ async function main() {
             : null;
 
         if (newValObj?.autoClosedByPr === true) {
+          if (oldIsDone) {
+            continue;
+          }
           stats.ISSUE_CLOSED.candidates += 1;
           const creditedUserId =
             typeof newValObj.creditedUserId === 'string' && newValObj.creditedUserId.length > 0
@@ -302,7 +309,10 @@ async function main() {
         continue;
       }
 
-      // action === 'updated' to an isDone status
+      // action === 'updated' to an isDone status (oldValue.statusId must NOT be isDone)
+      if (oldIsDone) {
+        continue;
+      }
       stats.ISSUE_CLOSED.candidates += 1;
       if (!act.actorId || !validUserIds.has(act.actorId)) {
         addSkip(stats.ISSUE_CLOSED, 'missing or invalid actorId');
