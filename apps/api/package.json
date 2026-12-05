@@ -9,7 +9,8 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "start:worker": "node dist/worker.js",
-    "backfill:contributions": "tsx src/scripts/backfillContributions.ts"
+    "backfill:contributions": "tsx src/scripts/backfillContributions.ts",
+    "test": "vitest run"
   },
   "keywords": [],
   "author": "",
@@ -27,6 +28,7 @@
     "date-fns-tz": "^3.2.0",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.7.5",
     "ioredis": "^5.11.1",
     "next-auth": "^4.24.14",
     "octokit": "^5.0.5",
@@ -41,6 +43,7 @@
     "@types/express": "^5.0.6",
     "@types/node": "^20",
     "tsx": "^4.22.4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^5.1.2"
   }
 }
