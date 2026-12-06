@@ -1,4 +1,5 @@
 import 'dotenv/config'
+import './config/env.js'
 import express from 'express'
 import cors from 'cors'
 // For local dev with local Redis, workers run inside the same process.
@@ -22,6 +23,7 @@ import { githubRouter } from './routes/github.js'
 import { errorHandler } from './middleware/errorHandler.js'
 
 const app = express()
+app.set('trust proxy', 1)
 
 app.use(cors({
   origin: process.env.FRONTEND_URL || 'http://localhost:3000',

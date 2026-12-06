@@ -131,10 +131,14 @@ export const projectService = {
     });
   },
 
-  async revokeProjectShare(shareId: string) {
-    return await prisma.projectShare.delete({
-      where: { id: shareId }
+  async revokeProjectShare(shareId: string, projectId: string) {
+    const deleted = await prisma.projectShare.deleteMany({
+      where: { id: shareId, projectId }
     });
+    if (deleted.count === 0) {
+      throw Object.assign(new Error('Project share not found'), { name: 'NotFoundError' });
+    }
+    return deleted;
   },
 
   async getPullRequests(projectId: string) {

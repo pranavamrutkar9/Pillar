@@ -24,9 +24,9 @@ router.get('/', requireAuth, requireWorkspaceMember, asyncHandler(async (req, re
 }));
 
 import { viewerAuth } from '../middleware/viewerAuth.js';
-import { requireProjectViewer } from '../middleware/projectAuth.js';
+import { requireProjectInWorkspace, requireProjectViewer } from '../middleware/projectAuth.js';
 
-router.get('/:projectId', viewerAuth, requireProjectViewer, asyncHandler(async (req, res) => {
+router.get('/:projectId', viewerAuth, requireProjectViewer, requireProjectInWorkspace, asyncHandler(async (req, res) => {
   const projectId = req.params.projectId as string;
   const project = await projectService.getProjectById(projectId);
   
@@ -37,22 +37,23 @@ router.get('/:projectId', viewerAuth, requireProjectViewer, asyncHandler(async (
   return successResponse(res, project);
 }));
 
-router.post('/:projectId/shares', requireAuth, requireWorkspaceAdmin, asyncHandler(async (req, res) => {
+router.post('/:projectId/shares', requireAuth, requireWorkspaceAdmin, requireProjectInWorkspace, asyncHandler(async (req, res) => {
   const projectId = req.params.projectId as string;
   const userId = req.user!.id;
   const share = await projectService.createProjectShare(projectId, userId);
   return successResponse(res, share, 201);
 }));
 
-router.get('/:projectId/shares', requireAuth, requireWorkspaceAdmin, asyncHandler(async (req, res) => {
+router.get('/:projectId/shares', requireAuth, requireWorkspaceAdmin, requireProjectInWorkspace, asyncHandler(async (req, res) => {
   const projectId = req.params.projectId as string;
   const shares = await projectService.getProjectShares(projectId);
   return successResponse(res, shares);
 }));
 
-router.delete('/:projectId/shares/:shareId', requireAuth, requireWorkspaceAdmin, asyncHandler(async (req, res) => {
+router.delete('/:projectId/shares/:shareId', requireAuth, requireWorkspaceAdmin, requireProjectInWorkspace, asyncHandler(async (req, res) => {
+  const projectId = req.params.projectId as string;
   const shareId = req.params.shareId as string;
-  await projectService.revokeProjectShare(shareId);
+  await projectService.revokeProjectShare(shareId, projectId);
   return successResponse(res, { success: true });
 }));
 

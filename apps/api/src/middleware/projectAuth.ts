@@ -121,3 +121,27 @@ export const requireProjectViewer = async (req: Request, res: Response, next: Ne
   }
 };
 
+export const requireProjectInWorkspace = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const workspaceId = req.params.workspaceId as string | undefined;
+    const projectId = req.params.projectId as string | undefined;
+
+    if (!workspaceId || !projectId) {
+      throw Object.assign(new Error('Project not found'), { name: 'NotFoundError' });
+    }
+
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { workspaceId: true },
+    });
+
+    if (!project || project.workspaceId !== workspaceId) {
+      throw Object.assign(new Error('Project not found'), { name: 'NotFoundError' });
+    }
+
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
