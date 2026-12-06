@@ -85,22 +85,66 @@ describe('inferSkills', () => {
       ])[0]?.tier
     ).toBe('STRONG_EVIDENCE');
 
-    // ownsModule override even at contributionCount = 0 -> STRONG_EVIDENCE
-    const owned = inferSkills([
+    // ownsModule with 0 contributions -> omitted
+    expect(
+      inferSkills([
+        makeProject({
+          techStack: ['OwnedAtZero'],
+          permittedCounts: {},
+          ownsModule: true,
+        }),
+      ])
+    ).toEqual([]);
+
+    // ownsModule with 4 contributions -> EMERGING
+    const ownedAtFour = inferSkills([
       makeProject({
-        techStack: ['OwnedAtZero'],
-        permittedCounts: {},
+        techStack: ['OwnedAtFour'],
+        permittedCounts: { issuesClosed: 4 },
         ownsModule: true,
       }),
     ]);
-    expect(owned).toHaveLength(1);
-    expect(owned[0].tier).toBe('STRONG_EVIDENCE');
-    expect(owned[0].evidence).toEqual({
+    expect(ownedAtFour).toHaveLength(1);
+    expect(ownedAtFour[0].tier).toBe('EMERGING');
+
+    // ownsModule with 5 contributions -> STRONG_EVIDENCE
+    const ownedAtFive = inferSkills([
+      makeProject({
+        techStack: ['OwnedAtFive'],
+        permittedCounts: { issuesClosed: 5 },
+        ownsModule: true,
+      }),
+    ]);
+    expect(ownedAtFive).toHaveLength(1);
+    expect(ownedAtFive[0].tier).toBe('STRONG_EVIDENCE');
+    expect(ownedAtFive[0].evidence).toEqual({
       projectCount: 1,
-      contributionCount: 0,
+      contributionCount: 5,
       ownsModule: true,
       architecturalWork: false,
     });
+  });
+
+  it('tracks sorted sources (DECLARED, REPOSITORY, or both)', () => {
+    const skills = inferSkills([
+      makeProject({
+        label: 'P1',
+        techStack: ['Prisma', 'TypeScript'],
+        repoLanguage: 'ts',
+        permittedCounts: { issuesClosed: 2 },
+      }),
+      makeProject({
+        label: 'P2',
+        techStack: [],
+        repoLanguage: 'Go',
+        permittedCounts: { issuesClosed: 1 },
+      }),
+    ]);
+
+    const byName = new Map(skills.map((s) => [s.name, s]));
+    expect(byName.get('Prisma')?.sources).toEqual(['DECLARED']);
+    expect(byName.get('Go')?.sources).toEqual(['REPOSITORY']);
+    expect(byName.get('TypeScript')?.sources).toEqual(['DECLARED', 'REPOSITORY']);
   });
 
   it('(e) groups known aliases case-insensitively and preserves first-seen spelling for unknown names', () => {
@@ -151,7 +195,7 @@ describe('inferSkills', () => {
       makeProject({
         label: 'Public Gamma',
         techStack: ['ZetaStrong', 'AlphaStrong'],
-        permittedCounts: { issuesClosed: 1 },
+        permittedCounts: { issuesClosed: 5 },
         ownsModule: true,
       }),
     ];
@@ -159,7 +203,7 @@ describe('inferSkills', () => {
     const skills = inferSkills(projects);
     expect(skills).toHaveLength(15);
 
-    // Top two are STRONG_EVIDENCE sorted alphabetically since both have contributionCount=1
+    // Top two are STRONG_EVIDENCE sorted alphabetically since both have contributionCount=5
     expect(skills[0].name).toBe('AlphaStrong');
     expect(skills[0].tier).toBe('STRONG_EVIDENCE');
     expect(skills[1].name).toBe('ZetaStrong');

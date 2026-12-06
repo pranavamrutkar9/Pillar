@@ -23,7 +23,7 @@ githubRouter.post("/webhook", async (req: Request, res: Response) => {
     where: { deliveryId }
   });
   
-  if (existingEvent) {
+  if (existingEvent?.processedAt) {
     res.status(200).send("Already processed");
     return;
   }
@@ -45,23 +45,25 @@ githubRouter.post("/webhook", async (req: Request, res: Response) => {
     return;
   }
 
-  // Persist raw event
-  const webhookEvent = await prisma.githubWebhookEvent.create({
-    data: {
-      deliveryId,
-      event,
-      payload
-    }
-  });
+  // Persist raw event if not yet recorded, or reuse unprocessed delivery row
+  const webhookEvent =
+    existingEvent ??
+    (await prisma.githubWebhookEvent.create({
+      data: {
+        deliveryId,
+        event,
+        payload
+      }
+    }));
 
   try {
     // Process the event
     await githubService.processWebhookEvent(event, payload);
     
-    // Mark as processed successfully
+    // Mark as processed successfully and clear any prior error
     await prisma.githubWebhookEvent.update({
       where: { id: webhookEvent.id },
-      data: { processedAt: new Date() }
+      data: { processedAt: new Date(), error: null }
     });
     
     res.status(200).send("Event processed");
@@ -70,7 +72,7 @@ githubRouter.post("/webhook", async (req: Request, res: Response) => {
     // Mark as failed
     await prisma.githubWebhookEvent.update({
       where: { id: webhookEvent.id },
-      data: { error: error.message }
+      data: { error: error?.message ?? "Unknown error" }
     });
     res.status(500).send("Internal Server Error");
   }

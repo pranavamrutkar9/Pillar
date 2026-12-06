@@ -3,6 +3,7 @@ import { ContributionType, Prisma } from '@prisma/client';
 import { prisma } from '../db/client.js';
 import { isRedisEnabled, redis } from '../lib/redis.js';
 import { contributionService } from '../services/contribution.service.js';
+import { DEFAULT_WORKER_OPTIONS } from '../lib/workerOptions.js';
 
 function extractStatusId(value: Prisma.JsonValue | null | undefined): string | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -382,7 +383,7 @@ export const contributionWorker =
           console.log(`[ContributionWorker] Processing ${job.name}`);
           await processContributionJob(job.name, job.data);
         },
-        { connection: redis as any }
+        { connection: redis as any, ...DEFAULT_WORKER_OPTIONS }
       )
     : null;
 

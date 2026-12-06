@@ -323,5 +323,27 @@ describe('buildPublicProfile & buildPublicActivity', () => {
     const dto = buildPublicProfile(fixture);
     expect(dto.skills).toEqual([]);
   });
+
+  it('skills never include tech from PRIVATE or NONE-policy projects', () => {
+    const fixture = makeFixture();
+    const dto = buildPublicProfile(fixture);
+    const skillNames = dto.skills.map((s) => s.name);
+
+    // NONE-policy project has techStack ['Go'], PRIVATE project has techStack ['Python']
+    expect(skillNames).not.toContain('Go');
+    expect(skillNames).not.toContain('Python');
+  });
+
+  it("skills JSON never contains an anonymized project's name, slug or ADR titles", () => {
+    const fixture = makeFixture();
+    const dto = buildPublicProfile(fixture);
+    const skillsJson = JSON.stringify(dto.skills);
+
+    expect(dto.skills.some((s) => s.name === 'Rust')).toBe(true);
+    expect(skillsJson).not.toContain('Secret Stealth Payments');
+    expect(skillsJson).not.toContain('SECPAY');
+    expect(skillsJson).not.toContain('Secret Stealth Settlement Ledger');
+    expect(skillsJson).not.toContain('Confidential project');
+  });
 });
 

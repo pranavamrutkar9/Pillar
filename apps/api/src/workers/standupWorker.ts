@@ -3,6 +3,7 @@ import { prisma } from "../db/client.js";
 import { standupService } from "../services/standup.service.js";
 import { toZonedTime, format } from "date-fns-tz";
 import { Redis } from "ioredis";
+import { DEFAULT_WORKER_OPTIONS } from "../lib/workerOptions.js";
 
 // Reuse the existing redis connection from BullMQ setup if possible, or create a new one.
 const connection = new Redis(process.env.REDIS_URL || "redis://localhost:6379", {
@@ -80,7 +81,7 @@ const worker = new Worker("standup-generation", async (job) => {
     const { workspaceId, userId, dateStr, timezone } = job.data;
     await standupService.generateDraft(workspaceId, userId, dateStr, timezone);
   }
-}, { connection });
+}, { connection, ...DEFAULT_WORKER_OPTIONS });
 
 worker.on("failed", (job, err) => {
   console.error(`Standup Worker Job ${job?.id} failed:`, err);

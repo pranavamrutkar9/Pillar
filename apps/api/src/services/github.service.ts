@@ -1,5 +1,12 @@
 import { emit as publishToQueue } from "../events/eventBus.js";
 
+async function publishOrThrow(eventType: string, payload: any): Promise<void> {
+  const published = await publishToQueue(eventType, payload);
+  if (!published) {
+    throw new Error("Event bus unavailable");
+  }
+}
+
 // Define the payload structure for internal Github events
 export type GithubEventPayload = {
   repositoryId: string;
@@ -40,22 +47,22 @@ export const githubService = {
       };
 
       if (action === "opened" || action === "reopened") {
-        await publishToQueue("github.pr.opened", internalPayload);
+        await publishOrThrow("github.pr.opened", internalPayload);
       } else if (action === "closed" && payload.pull_request.merged) {
         internalPayload.mergedBy = payload.sender?.login;
         internalPayload.mergedAt = payload.pull_request.merged_at;
-        await publishToQueue("github.pr.merged", internalPayload);
+        await publishOrThrow("github.pr.merged", internalPayload);
       } else if (action === "closed") {
-        await publishToQueue("github.pr.closed", internalPayload);
+        await publishOrThrow("github.pr.closed", internalPayload);
       } else if (action === "review_requested") {
         internalPayload.requestedReviewer = payload.requested_reviewer?.login;
-        await publishToQueue("github.review.requested", internalPayload);
+        await publishOrThrow("github.review.requested", internalPayload);
       }
     } else if (event === "pull_request_review") {
       const repoId = payload.repository.id.toString();
       const prId = payload.pull_request.id.toString();
       if (action === "submitted") {
-        await publishToQueue("github.review.submitted", {
+        await publishOrThrow("github.review.submitted", {
           repositoryId: repoId,
           pullRequestId: prId,
           author: payload.review.user.login,
@@ -65,7 +72,7 @@ export const githubService = {
       }
     } else if (event === "check_run") {
       const repoId = payload.repository.id.toString();
-      await publishToQueue("github.check.updated", {
+      await publishOrThrow("github.check.updated", {
         repositoryId: repoId,
         checkName: payload.check_run.name,
         state: payload.check_run.conclusion || payload.check_run.status,
@@ -73,7 +80,7 @@ export const githubService = {
       });
     } else if (event === "push") {
       const repoId = payload.repository.id.toString();
-      await publishToQueue("github.push", {
+      await publishOrThrow("github.push", {
         repositoryId: repoId,
         ref: payload.ref,
         commits: payload.commits,
@@ -81,7 +88,7 @@ export const githubService = {
       });
     } else if (event === "installation") {
       if (action === "created") {
-        await publishToQueue("github.installation.created", {
+        await publishOrThrow("github.installation.created", {
           installationId: payload.installation.id.toString(),
           accountName: payload.installation.account.login,
           accountType: payload.installation.account.type,

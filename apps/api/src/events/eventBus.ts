@@ -23,10 +23,10 @@ if (githubQueue) githubQueue.on('error', suppressEconnreset);
 if (cycleQueue) cycleQueue.on('error', suppressEconnreset);
 if (contributionQueue) contributionQueue.on('error', suppressEconnreset);
 
-export async function emit(eventType: string, payload: any) {
+export async function emit(eventType: string, payload: any): Promise<boolean> {
   if (!redisEnabled) {
     console.log(`[EventBus] Redis disabled, skipping event: ${eventType}`);
-    return;
+    return false;
   }
 
   const jobOptions = {
@@ -47,7 +47,9 @@ export async function emit(eventType: string, payload: any) {
       contributionQueue!.add(eventType, payload, jobOptions),
     ]);
     console.log(`[EventBus] Emitted event: ${eventType}`);
+    return true;
   } catch (error: any) {
     console.error(`[EventBus] Failed to emit event ${eventType}:`, error.message);
+    return false;
   }
 }

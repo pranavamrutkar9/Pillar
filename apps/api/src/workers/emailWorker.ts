@@ -3,6 +3,7 @@ import { redis } from '../lib/redis.js';
 import { prisma } from '../db/client.js';
 import { Resend } from 'resend';
 import { env } from '../config/env.js';
+import { DEFAULT_WORKER_OPTIONS } from '../lib/workerOptions.js';
 
 const resend = new Resend(process.env.RESEND_API_KEY || 're_dummy');
 
@@ -28,7 +29,7 @@ export const emailWorker = new Worker('pillar-email', async (job) => {
   } catch (error) {
     console.error(`[EmailWorker] Failed to send email to user ${toUserId}:`, error);
   }
-}, { connection: redis as any });
+}, { connection: redis as any, ...DEFAULT_WORKER_OPTIONS });
 
 emailWorker.on('error', (err: any) => {
   if (err.code === 'ECONNRESET' || err.code === 'ECONNABORTED' || (err.message && (err.message.includes('ECONNRESET') || err.message.includes('ECONNABORTED')))) return;

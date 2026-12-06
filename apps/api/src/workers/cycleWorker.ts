@@ -1,5 +1,6 @@
 import { Worker } from "bullmq";
 import { redis } from "../lib/redis.js";
+import { DEFAULT_WORKER_OPTIONS } from "../lib/workerOptions.js";
 import { prisma } from "../db/client.js";
 import { eventService } from "../services/event.service.js";
 
@@ -82,7 +83,7 @@ export const cycleWorker = new Worker("pillar-cycle", async (job) => {
     }
   }
 
-}, { connection: redis as any });
+}, { connection: redis as any, ...DEFAULT_WORKER_OPTIONS });
 
 cycleWorker.on("error", (err: any) => {
   if (err.code === "ECONNRESET" || err.code === "ECONNABORTED" || (err.message && (err.message.includes("ECONNRESET") || err.message.includes("ECONNABORTED")))) return;

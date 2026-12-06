@@ -1,5 +1,6 @@
 import { Worker, Queue } from 'bullmq';
 import { redis } from '../lib/redis.js';
+import { DEFAULT_WORKER_OPTIONS } from '../lib/workerOptions.js';
 import { notificationService } from '../services/notification.service.js';
 import { prisma } from '../db/client.js';
 import { Emitter } from '@socket.io/redis-emitter';
@@ -87,7 +88,7 @@ export const notificationWorker = new Worker('pillar-notification', async (job) 
   } catch (error) {
     console.error(`[NotificationWorker] Failed to process ${eventType}:`, error);
   }
-}, { connection: redis as any });
+}, { connection: redis as any, ...DEFAULT_WORKER_OPTIONS });
 
 notificationWorker.on('error', (err: any) => {
   if (err.code === 'ECONNRESET' || err.code === 'ECONNABORTED' || (err.message && (err.message.includes('ECONNRESET') || err.message.includes('ECONNABORTED')))) return;

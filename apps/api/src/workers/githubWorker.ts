@@ -1,5 +1,6 @@
 import { Worker } from "bullmq";
 import { redis } from "../lib/redis.js";
+import { DEFAULT_WORKER_OPTIONS } from "../lib/workerOptions.js";
 import { handleLinkEvent } from "./github/githubLinkWorker.js";
 import { handleIssueEvent } from "./github/githubIssueWorker.js";
 import { handleSyncEvent } from "./github/githubSyncWorker.js";
@@ -16,7 +17,7 @@ export const githubWorker = new Worker("pillar-github", async (job) => {
   await handleSyncEvent(eventType, payload);
   await handleInstallationEvent(eventType, payload);
   
-}, { connection: redis as any });
+}, { connection: redis as any, ...DEFAULT_WORKER_OPTIONS });
 
 githubWorker.on("error", (err: any) => {
   if (err.code === "ECONNRESET" || err.code === "ECONNABORTED" || (err.message && (err.message.includes("ECONNRESET") || err.message.includes("ECONNABORTED")))) return;
