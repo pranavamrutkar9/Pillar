@@ -77,6 +77,11 @@ export function isValidHandleFormat(handle: string): boolean {
   return handle.length >= 3 && handle.length <= 30 && HANDLE_REGEX.test(handle);
 }
 
+export function hasValidHandle(username: string | null | undefined): boolean {
+  if (!username) return false;
+  return isValidHandleFormat(username) && !RESERVED_USERNAMES.has(username);
+}
+
 export function validateUsername(raw: string): {
   valid: boolean;
   normalized: string;

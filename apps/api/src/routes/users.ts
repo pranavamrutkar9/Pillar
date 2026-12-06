@@ -1,57 +1,287 @@
+import { ProfileProjectVisibility } from '@prisma/client';
 import { Router } from 'express';
 import { prisma } from '../db/client.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { asyncHandler } from '../lib/asyncHandler.js';
-import { successResponse } from '../lib/apiResponse.js';
+import { errorResponse, successResponse } from '../lib/apiResponse.js';
+import { hasValidHandle, validateUsername } from '../lib/username.js';
+import {
+  allowedVisibilitiesForPolicy,
+  resolveEffectiveVisibility,
+} from '../services/profilePrivacy.service.js';
+import {
+  claimHandleSchema,
+  updateProfileVisibilitySchema,
+  updateUserMeSchema,
+  upsertProjectPrivacySchema,
+} from '../validators/profile.schema.js';
 
 const router = Router();
 
+const USER_ME_SELECT = {
+  id: true,
+  email: true,
+  name: true,
+  username: true,
+  avatarUrl: true,
+  githubUsername: true,
+  isProfilePublic: true,
+  createdAt: true,
+  _count: {
+    select: {
+      workspaceMembers: true,
+      projectMembers: true,
+      issuesAssigned: true,
+      issuesCreated: true,
+      comments: true,
+    },
+  },
+} as const;
+
+const DEFAULT_PRIVACY_SETTINGS = {
+  visibility: ProfileProjectVisibility.PRIVATE,
+  showRole: false,
+  showIssues: false,
+  showAdrs: false,
+  showPullRequests: false,
+  showModules: false,
+  includeInHeatmap: false,
+};
+
+function formatUserMe<T extends { username: string | null }>(user: T) {
+  return {
+    ...user,
+    hasValidHandle: hasValidHandle(user.username),
+  };
+}
+
 router.get('/me', requireAuth, asyncHandler(async (req, res) => {
   const userId = req.user!.id;
-  
+
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: {
-      id: true,
-      email: true,
-      username: true,
-      avatarUrl: true,
-      githubUsername: true,
-      createdAt: true,
-      _count: {
-        select: {
-          workspaceMembers: true,
-          projectMembers: true,
-          issuesAssigned: true,
-          issuesCreated: true,
-          comments: true,
-        }
-      }
-    }
+    select: USER_ME_SELECT,
   });
 
   if (!user) {
     throw Object.assign(new Error('User not found'), { name: 'NotFoundError' });
   }
 
-  return successResponse(res, user);
+  return successResponse(res, formatUserMe(user));
 }));
 
 router.patch('/me', requireAuth, asyncHandler(async (req, res) => {
   const userId = req.user!.id;
-  const { username, avatarUrl } = req.body;
+  const parsed = updateUserMeSchema.parse(req.body);
 
-  const dataToUpdate: any = {};
-  if (username !== undefined) dataToUpdate.username = username;
-  if (avatarUrl !== undefined) dataToUpdate.avatarUrl = avatarUrl;
+  const dataToUpdate: { name?: string; avatarUrl?: string | null } = {};
+  if (parsed.name !== undefined) dataToUpdate.name = parsed.name;
+  if (parsed.avatarUrl !== undefined) dataToUpdate.avatarUrl = parsed.avatarUrl;
 
-  const user = await prisma.user.update({
+  const user =
+    Object.keys(dataToUpdate).length > 0
+      ? await prisma.user.update({
+          where: { id: userId },
+          data: dataToUpdate,
+          select: USER_ME_SELECT,
+        })
+      : await prisma.user.findUniqueOrThrow({
+          where: { id: userId },
+          select: USER_ME_SELECT,
+        });
+
+  return successResponse(res, formatUserMe(user));
+}));
+
+router.post('/me/handle', requireAuth, asyncHandler(async (req, res) => {
+  const userId = req.user!.id;
+  const { username } = claimHandleSchema.parse(req.body);
+
+  const currentUser = await prisma.user.findUnique({
     where: { id: userId },
-    data: dataToUpdate,
+    select: { id: true, username: true },
+  });
+  if (!currentUser) {
+    throw Object.assign(new Error('User not found'), { name: 'NotFoundError' });
+  }
+
+  if (hasValidHandle(currentUser.username)) {
+    return errorResponse(res, 'Handle already claimed', 409);
+  }
+
+  const validation = validateUsername(username);
+  if (!validation.valid) {
+    return errorResponse(res, validation.error || 'Invalid username', 400);
+  }
+
+  const normalized = validation.normalized;
+
+  const [existingUser, existingRedirect] = await Promise.all([
+    prisma.user.findFirst({
+      where: {
+        username: { equals: normalized, mode: 'insensitive' },
+        NOT: { id: userId },
+      },
+      select: { id: true },
+    }),
+    prisma.usernameRedirect.findFirst({
+      where: {
+        previousUsername: { equals: normalized, mode: 'insensitive' },
+      },
+      select: { id: true },
+    }),
+  ]);
+
+  if (existingUser || existingRedirect) {
+    return errorResponse(res, 'Handle is already taken', 409);
+  }
+
+  try {
+    const updated = await prisma.user.update({
+      where: { id: userId },
+      data: { username: normalized },
+      select: USER_ME_SELECT,
+    });
+    return successResponse(res, formatUserMe(updated));
+  } catch (err: any) {
+    if (err?.code === 'P2002') {
+      return errorResponse(res, 'Handle is already taken', 409);
+    }
+    throw err;
+  }
+}));
+
+router.patch('/me/profile-visibility', requireAuth, asyncHandler(async (req, res) => {
+  const userId = req.user!.id;
+  const { isProfilePublic } = updateProfileVisibilitySchema.parse(req.body);
+
+  if (isProfilePublic) {
+    const currentUser = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { username: true },
+    });
+    if (!currentUser) {
+      throw Object.assign(new Error('User not found'), { name: 'NotFoundError' });
+    }
+    if (!hasValidHandle(currentUser.username)) {
+      return errorResponse(res, 'Claim a valid handle before making your profile public', 400);
+    }
+  }
+
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data: { isProfilePublic },
+    select: USER_ME_SELECT,
   });
 
-  const { passwordHash: _, ...safeUser } = user;
-  return successResponse(res, safeUser);
+  return successResponse(res, formatUserMe(updated));
+}));
+
+router.get('/me/privacy', requireAuth, asyncHandler(async (req, res) => {
+  const userId = req.user!.id;
+
+  const [memberships, savedRows] = await Promise.all([
+    prisma.projectMember.findMany({
+      where: { userId },
+      select: {
+        project: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            showcasePolicy: true,
+            createdAt: true,
+          },
+        },
+      },
+      orderBy: { project: { createdAt: 'asc' } },
+    }),
+    prisma.userProjectPrivacy.findMany({
+      where: { userId },
+      select: {
+        projectId: true,
+        visibility: true,
+        showRole: true,
+        showIssues: true,
+        showAdrs: true,
+        showPullRequests: true,
+        showModules: true,
+        includeInHeatmap: true,
+      },
+    }),
+  ]);
+
+  const savedByProjectId = new Map(savedRows.map((row) => [row.projectId, row]));
+
+  const items = memberships.map(({ project }) => {
+    const saved = savedByProjectId.get(project.id) ?? DEFAULT_PRIVACY_SETTINGS;
+    return {
+      projectId: project.id,
+      name: project.name,
+      slug: project.slug,
+      showcasePolicy: project.showcasePolicy,
+      visibility: saved.visibility,
+      showRole: saved.showRole,
+      showIssues: saved.showIssues,
+      showAdrs: saved.showAdrs,
+      showPullRequests: saved.showPullRequests,
+      showModules: saved.showModules,
+      includeInHeatmap: saved.includeInHeatmap,
+      effectiveVisibility: resolveEffectiveVisibility(project.showcasePolicy, saved.visibility),
+      allowedVisibilities: allowedVisibilitiesForPolicy(project.showcasePolicy),
+    };
+  });
+
+  return successResponse(res, items);
+}));
+
+router.put('/me/privacy/:projectId', requireAuth, asyncHandler(async (req, res) => {
+  const userId = req.user!.id;
+  const projectId = req.params.projectId as string;
+  const body = upsertProjectPrivacySchema.parse(req.body);
+
+  const membership = await prisma.projectMember.findUnique({
+    where: {
+      projectId_userId: { projectId, userId },
+    },
+    select: {
+      project: {
+        select: {
+          id: true,
+          showcasePolicy: true,
+        },
+      },
+    },
+  });
+
+  if (!membership) {
+    throw Object.assign(new Error('Project not found'), { name: 'NotFoundError' });
+  }
+
+  const allowed = allowedVisibilitiesForPolicy(membership.project.showcasePolicy);
+  if (!allowed.includes(body.visibility)) {
+    return errorResponse(
+      res,
+      `Visibility ${body.visibility} is not allowed under showcase policy ${membership.project.showcasePolicy}`,
+      400
+    );
+  }
+
+  const upserted = await prisma.userProjectPrivacy.upsert({
+    where: {
+      userId_projectId: { userId, projectId },
+    },
+    create: {
+      userId,
+      projectId,
+      ...body,
+    },
+    update: {
+      ...body,
+    },
+  });
+
+  return successResponse(res, upserted);
 }));
 
 export default router;

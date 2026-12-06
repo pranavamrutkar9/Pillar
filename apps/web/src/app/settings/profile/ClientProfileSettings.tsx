@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 
 function ProfileSettingsForm({ sessionToken }: { sessionToken?: string }) {
   const { data: session, update } = useSession();
-  const [username, setUsername] = useState(session?.user?.name || "");
+  const [name, setName] = useState(session?.user?.name || "");
   const [avatarUrl, setAvatarUrl] = useState(session?.user?.image || "");
   const [isLoading, setIsLoading] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -30,6 +30,8 @@ function ProfileSettingsForm({ sessionToken }: { sessionToken?: string }) {
         if (res.ok) {
           const json = await res.json();
           setProfileData(json.data);
+          setName(json.data?.name ?? json.data?.username ?? "");
+          setAvatarUrl(json.data?.avatarUrl ?? "");
         }
       } catch (e) {
         console.error(e);
@@ -43,6 +45,7 @@ function ProfileSettingsForm({ sessionToken }: { sessionToken?: string }) {
     setMessage("");
     try {
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+      const trimmedAvatar = avatarUrl.trim();
       
       const res = await fetch(`${apiUrl}/api/users/me`, {
         method: 'PATCH',
@@ -51,12 +54,17 @@ function ProfileSettingsForm({ sessionToken }: { sessionToken?: string }) {
           'Content-Type': 'application/json',
           ...(sessionToken && { Authorization: `Bearer ${sessionToken}` })
         },
-        body: JSON.stringify({ username, avatarUrl })
+        body: JSON.stringify({
+          name,
+          avatarUrl: trimmedAvatar.length > 0 ? trimmedAvatar : null,
+        })
       });
 
       if (res.ok) {
+        const json = await res.json();
+        setProfileData(json.data);
         setMessage("Profile updated successfully.");
-        await update({ name: username, image: avatarUrl });
+        await update({ name, image: trimmedAvatar || null });
         setIsEditing(false);
         router.refresh();
       } else {
@@ -114,7 +122,7 @@ function ProfileSettingsForm({ sessionToken }: { sessionToken?: string }) {
               )}
               <div className="flex flex-col gap-1">
                 <h2 className="text-2xl font-semibold text-black dark:text-white">
-                  {profileData?.username || session?.user?.name || "No name provided"}
+                  {profileData?.name || profileData?.username || session?.user?.name || "No name provided"}
                 </h2>
                 <p className="text-sm text-zinc-500">
                   {session?.user?.email || "No email provided"}
@@ -178,8 +186,8 @@ function ProfileSettingsForm({ sessionToken }: { sessionToken?: string }) {
               <label className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Name</label>
               <input 
                 type="text" 
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
                 placeholder="Your full name"
                 className="w-full px-3 py-2 bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-md focus:outline-none focus:ring-2 focus:ring-black dark:focus:ring-white transition-all text-black dark:text-white"
               />

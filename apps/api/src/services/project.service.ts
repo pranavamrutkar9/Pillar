@@ -1,3 +1,4 @@
+import { ProfileProjectVisibility, ProjectShowcasePolicy } from "@prisma/client";
 import { prisma } from "../db/client.js";
 import { CreateProjectInput } from "../validators/project.schema.js";
 import { eventService } from "./event.service.js";
@@ -190,6 +191,88 @@ export const projectService = {
     });
 
     return { success: true };
+  },
+
+  async updateShowcasePolicy(
+    workspaceId: string,
+    projectId: string,
+    actorId: string,
+    showcasePolicy: ProjectShowcasePolicy
+  ) {
+    const result = await prisma.$transaction(async (tx) => {
+      const existing = await tx.project.findUnique({
+        where: { id: projectId },
+        select: { id: true, workspaceId: true, showcasePolicy: true },
+      });
+
+      if (!existing || existing.workspaceId !== workspaceId) {
+        throw Object.assign(new Error('Project not found'), { name: 'NotFoundError' });
+      }
+
+      const updatedProject = await tx.project.update({
+        where: { id: projectId },
+        data: { showcasePolicy },
+        select: {
+          id: true,
+          workspaceId: true,
+          name: true,
+          slug: true,
+          showcasePolicy: true,
+        },
+      });
+
+      let clampedCount = 0;
+      if (showcasePolicy === ProjectShowcasePolicy.NONE) {
+        const clamped = await tx.userProjectPrivacy.updateMany({
+          where: {
+            projectId,
+            visibility: { not: ProfileProjectVisibility.PRIVATE },
+          },
+          data: { visibility: ProfileProjectVisibility.PRIVATE },
+        });
+        clampedCount = clamped.count;
+      } else if (showcasePolicy === ProjectShowcasePolicy.ANONYMIZED_ONLY) {
+        const clamped = await tx.userProjectPrivacy.updateMany({
+          where: {
+            projectId,
+            visibility: ProfileProjectVisibility.PUBLIC,
+          },
+          data: { visibility: ProfileProjectVisibility.ANONYMIZED },
+        });
+        clampedCount = clamped.count;
+      }
+
+      return {
+        previousPolicy: existing.showcasePolicy,
+        project: updatedProject,
+        clampedCount,
+      };
+    }, { timeout: 15000 });
+
+    await eventService.emit(
+      'project.showcase_policy_changed',
+      {
+        projectId,
+        previousPolicy: result.previousPolicy,
+        showcasePolicy: result.project.showcasePolicy,
+        clampedCount: result.clampedCount,
+      },
+      { workspaceId, projectId, actorId }
+    );
+
+    return result.project;
+  },
+
+  async updateTechStack(projectId: string, techStack: string[]) {
+    return prisma.project.update({
+      where: { id: projectId },
+      data: { techStack },
+      select: {
+        id: true,
+        slug: true,
+        techStack: true,
+      },
+    });
   }
 };
 

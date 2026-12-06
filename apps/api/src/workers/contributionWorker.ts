@@ -333,6 +333,45 @@ export async function processContributionJob(eventType: string, payload: any): P
     });
     return;
   }
+
+  if (eventType === 'module.owner_assigned') {
+    const historyId = payload?.historyId;
+    if (!historyId || typeof historyId !== 'string') {
+      return;
+    }
+
+    const history = await prisma.moduleOwnershipHistory.findUnique({
+      where: { id: historyId },
+      select: {
+        id: true,
+        moduleId: true,
+        newOwnerId: true,
+        assignedAt: true,
+        module: {
+          select: {
+            projectId: true,
+          },
+        },
+      },
+    });
+
+    if (!history || !history.module || !history.newOwnerId) {
+      return;
+    }
+
+    await contributionService.record({
+      userId: history.newOwnerId,
+      projectId: history.module.projectId,
+      type: ContributionType.MODULE_OWNED,
+      sourceId: history.id,
+      occurredAt: history.assignedAt,
+      metadata: {
+        moduleId: history.moduleId,
+        historyId: history.id,
+      },
+    });
+    return;
+  }
 }
 
 export const contributionWorker =

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { requireProjectViewer, requireProjectAdmin } from '../middleware/projectAuth.js';
 import { projectService } from '../services/project.service.js';
+import { updateTechStackSchema } from '../validators/profile.schema.js';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { successResponse } from '../lib/apiResponse.js';
 
@@ -37,6 +38,13 @@ router.post('/:projectId/github/sync', requireAuth, requireProjectAdmin, asyncHa
   const projectId = req.params.projectId as string;
   await projectService.triggerGithubSync(projectId);
   return successResponse(res, { success: true });
+}));
+
+router.put('/:projectId/tech-stack', requireAuth, requireProjectAdmin, asyncHandler(async (req, res) => {
+  const projectId = req.params.projectId as string;
+  const { techStack } = updateTechStackSchema.parse(req.body);
+  const project = await projectService.updateTechStack(projectId, techStack);
+  return successResponse(res, project);
 }));
 
 export default router;

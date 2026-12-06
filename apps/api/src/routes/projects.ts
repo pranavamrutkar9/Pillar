@@ -3,6 +3,7 @@ import { requireAuth } from '../middleware/requireAuth.js';
 import { requireWorkspaceAdmin, requireWorkspaceMember } from '../middleware/workspaceAuth.js';
 import { projectService } from '../services/project.service.js';
 import { createProjectSchema } from '../validators/project.schema.js';
+import { updateShowcasePolicySchema } from '../validators/profile.schema.js';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { successResponse } from '../lib/apiResponse.js';
 
@@ -55,6 +56,21 @@ router.delete('/:projectId/shares/:shareId', requireAuth, requireWorkspaceAdmin,
   const shareId = req.params.shareId as string;
   await projectService.revokeProjectShare(shareId, projectId);
   return successResponse(res, { success: true });
+}));
+
+router.put('/:projectId/showcase-policy', requireAuth, requireWorkspaceAdmin, requireProjectInWorkspace, asyncHandler(async (req, res) => {
+  const workspaceId = req.params.workspaceId as string;
+  const projectId = req.params.projectId as string;
+  const actorId = req.user!.id;
+  const { showcasePolicy } = updateShowcasePolicySchema.parse(req.body);
+
+  const project = await projectService.updateShowcasePolicy(
+    workspaceId,
+    projectId,
+    actorId,
+    showcasePolicy
+  );
+  return successResponse(res, project);
 }));
 
 export default router;

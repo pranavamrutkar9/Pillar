@@ -90,7 +90,7 @@ async function runRecordTransaction(
     });
 
     return { created: true };
-  });
+  }, { timeout: 15000 });
 }
 
 export const contributionService = {

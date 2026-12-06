@@ -11,7 +11,8 @@ export const errorHandler = (
   console.error('Global Error Handler:', err);
 
   if (err instanceof ZodError) {
-    const message = (err as any).errors.map((e: any) => e.message).join(', ');
+    const issues = err.issues ?? (err as any).errors ?? [];
+    const message = issues.map((e: any) => e.message).join(', ') || 'Validation failed';
     return errorResponse(res, message, 400);
   }
 
