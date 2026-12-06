@@ -9,6 +9,11 @@ import { prisma } from '../db/client.js';
 import { toUtcDateKey } from '../lib/utcDate.js';
 import { isValidHandleFormat, normalizeUsername, RESERVED_USERNAMES } from '../lib/username.js';
 import { resolveEffectiveVisibility } from './profilePrivacy.service.js';
+import {
+  inferSkills,
+  PublicSkillDto,
+  SkillInferenceProjectInput,
+} from './skillsInference.service.js';
 
 export interface LoadedProfileMembership {
   role: ProjectRole;
@@ -18,6 +23,7 @@ export interface LoadedProfileMembership {
     slug: string;
     description: string | null;
     techStack: string[];
+    repoLanguage?: string | null;
     showcasePolicy: ProjectShowcasePolicy;
     createdAt: Date;
   };
@@ -126,6 +132,7 @@ export interface PublicProfileDto {
   };
   projects: PublicProjectDto[];
   adrs: PublicAdrDto[];
+  skills: PublicSkillDto[];
 }
 
 export interface PrivateProfileDto {
@@ -217,6 +224,7 @@ export async function loadProfileData(userId: string): Promise<ProfileData> {
             slug: true,
             description: true,
             techStack: true,
+            githubRepositoryId: true,
             showcasePolicy: true,
             createdAt: true,
           },
@@ -280,13 +288,43 @@ export async function loadProfileData(userId: string): Promise<ProfileData> {
     }),
   ]);
 
+  const repoIds = Array.from(
+    new Set(
+      memberships
+        .map((m) => m.project.githubRepositoryId)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0)
+    )
+  );
+  const repos =
+    repoIds.length > 0
+      ? await prisma.githubRepository.findMany({
+          where: { id: { in: repoIds } },
+          select: { id: true, language: true },
+        })
+      : [];
+  const repoLanguageById = new Map(repos.map((r) => [r.id, r.language ?? null]));
+
   return {
     user: {
       username: user.username ?? '',
       name: user.name,
       avatarUrl: user.avatarUrl,
     },
-    memberships,
+    memberships: memberships.map((m) => ({
+      role: m.role,
+      project: {
+        id: m.project.id,
+        name: m.project.name,
+        slug: m.project.slug,
+        description: m.project.description,
+        techStack: m.project.techStack,
+        repoLanguage: m.project.githubRepositoryId
+          ? (repoLanguageById.get(m.project.githubRepositoryId) ?? null)
+          : null,
+        showcasePolicy: m.project.showcasePolicy,
+        createdAt: m.project.createdAt,
+      },
+    })),
     privacySettings,
     contributionCounts: groupedContribs.map((row) => ({
       projectId: row.projectId,
@@ -329,6 +367,7 @@ export function buildPublicProfile(data: ProfileData): PublicProfileDto {
 
   const publicAdrProjectLabels = new Map<string, string>();
   const projects: PublicProjectDto[] = [];
+  const skillInputs: SkillInferenceProjectInput[] = [];
   let anonymizedIndex = 0;
 
   for (const { membership, privacy, effectiveVisibility } of eligible) {
@@ -371,10 +410,15 @@ export function buildPublicProfile(data: ProfileData): PublicProfileDto {
       totals.modulesOwned += modulesOwned;
     }
 
+    let projectLabel: string;
+    let projectVisibility: 'PUBLIC' | 'ANONYMIZED';
+
     if (effectiveVisibility === ProfileProjectVisibility.PUBLIC) {
       if (privacy.showAdrs) {
         publicAdrProjectLabels.set(project.id, project.name);
       }
+      projectVisibility = 'PUBLIC';
+      projectLabel = project.name;
       const dto: PublicProjectDto = {
         visibility: 'PUBLIC',
         label: project.name,
@@ -392,13 +436,30 @@ export function buildPublicProfile(data: ProfileData): PublicProfileDto {
       projects.push(dto);
     } else {
       anonymizedIndex += 1;
+      projectVisibility = 'ANONYMIZED';
+      projectLabel = `Confidential project #${anonymizedIndex}`;
       projects.push({
         visibility: 'ANONYMIZED',
-        label: `Confidential project #${anonymizedIndex}`,
+        label: projectLabel,
         techStack: [...project.techStack],
         metrics,
       });
     }
+
+    skillInputs.push({
+      visibility: projectVisibility,
+      label: projectLabel,
+      techStack: project.techStack,
+      repoLanguage: project.repoLanguage ?? null,
+      permittedCounts: {
+        issuesClosed: metrics.issuesClosed,
+        adrsAuthored: metrics.adrsAuthored,
+        rfcsAuthored: metrics.rfcsAuthored,
+        prsAuthored: metrics.prsAuthored,
+        prsMerged: metrics.prsMerged,
+      },
+      ownsModule: privacy.showModules && projectModules.length > 0,
+    });
   }
 
   const adrs: PublicAdrDto[] = data.adrs
@@ -410,6 +471,8 @@ export function buildPublicProfile(data: ProfileData): PublicProfileDto {
       projectLabel: publicAdrProjectLabels.get(adr.projectId)!,
     }));
 
+  const skills = inferSkills(skillInputs);
+
   return {
     status: 'PUBLIC',
     user: {
@@ -420,6 +483,7 @@ export function buildPublicProfile(data: ProfileData): PublicProfileDto {
     totals,
     projects,
     adrs,
+    skills,
   };
 }
 

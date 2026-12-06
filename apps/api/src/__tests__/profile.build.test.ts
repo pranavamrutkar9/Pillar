@@ -203,6 +203,15 @@ describe('buildPublicProfile & buildPublicActivity', () => {
     expect(serialized).not.toContain('acme-corp/stealth-payments');
     expect(serialized).not.toContain('Secret Stealth Settlement Ledger');
     expect(serialized).not.toContain('Secret Ledger Module');
+
+    const rustSkill = dto.skills.find((s) => s.name === 'Rust');
+    expect(rustSkill).toBeDefined();
+    expect(rustSkill?.publicProjects).toEqual([]);
+    const skillsSerialized = JSON.stringify(dto.skills);
+    expect(skillsSerialized).not.toContain('Confidential project');
+    expect(skillsSerialized).not.toContain('Secret Stealth Payments');
+    expect(skillsSerialized).not.toContain('SECPAY');
+    expect(skillsSerialized).not.toContain('Secret Stealth Settlement Ledger');
   });
 
   it('(b) & (e) excludes NONE-policy, PRIVATE, and former-member projects from totals, projects, adrs, and heatmap', () => {
@@ -228,6 +237,10 @@ describe('buildPublicProfile & buildPublicActivity', () => {
     expect(serialized).not.toContain('User Hidden Sandbox');
     expect(serialized).not.toContain('Former Project ADR');
     expect(serialized).not.toContain('Former Left Module');
+
+    const skillNames = profileDto.skills.map((s) => s.name);
+    expect(skillNames).not.toContain('Go');
+    expect(skillNames).not.toContain('Python');
 
     // Only PUBLIC project has includeInHeatmap=true (count=3)
     expect(activityDto.total).toBe(3);
@@ -275,13 +288,40 @@ describe('buildPublicProfile & buildPublicActivity', () => {
     });
   });
 
-  it('(f) contains no cuid-like id (/c[a-z0-9]{24}/) anywhere in profile or activity DTOs', () => {
+  it('(f) contains no cuid-like id (/c[a-z0-9]{24}/) anywhere in profile, skills, or activity DTOs', () => {
     const fixture = makeFixture();
     const profileDto = buildPublicProfile(fixture);
     const activityDto = buildPublicActivity(fixture, undefined, now);
 
+    expect(profileDto.skills.length).toBeGreaterThan(0);
     expect(JSON.stringify(profileDto)).not.toMatch(/c[a-z0-9]{24}/);
+    expect(JSON.stringify(profileDto.skills)).not.toMatch(/c[a-z0-9]{24}/);
     expect(JSON.stringify(activityDto)).not.toMatch(/c[a-z0-9]{24}/);
+  });
+
+  it('excludes issue closes from skills when showIssues is off and only issuesClosed exist', () => {
+    const fixture = makeFixture();
+    fixture.memberships = [fixture.memberships[0]];
+    fixture.ownedModules = [];
+    fixture.adrs = [];
+    fixture.contributionCounts = [
+      { projectId: 'cmrjbrmp4000b4qfis206ic4g', type: ContributionType.ISSUE_CLOSED, count: 12 },
+    ];
+    fixture.privacySettings = [
+      {
+        projectId: 'cmrjbrmp4000b4qfis206ic4g',
+        visibility: ProfileProjectVisibility.PUBLIC,
+        showRole: false,
+        showIssues: false,
+        showAdrs: false,
+        showPullRequests: false,
+        showModules: false,
+        includeInHeatmap: false,
+      },
+    ];
+
+    const dto = buildPublicProfile(fixture);
+    expect(dto.skills).toEqual([]);
   });
 });
 
