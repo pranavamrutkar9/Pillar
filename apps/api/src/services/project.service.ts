@@ -2,6 +2,9 @@ import { ProfileProjectVisibility, ProjectShowcasePolicy } from "@prisma/client"
 import { prisma } from "../db/client.js";
 import { CreateProjectInput } from "../validators/project.schema.js";
 import { eventService } from "./event.service.js";
+import { profileCacheService } from "./profileCache.service.js";
+
+const noop = () => {};
 
 export const projectService = {
   async createProject(workspaceId: string, userId: string, data: CreateProjectInput) {
@@ -260,11 +263,13 @@ export const projectService = {
       { workspaceId, projectId, actorId }
     );
 
+    void profileCacheService.invalidateProjectMembers(projectId).catch(noop);
+
     return result.project;
   },
 
   async updateTechStack(projectId: string, techStack: string[]) {
-    return prisma.project.update({
+    const updated = await prisma.project.update({
       where: { id: projectId },
       data: { techStack },
       select: {
@@ -273,6 +278,10 @@ export const projectService = {
         techStack: true,
       },
     });
+
+    void profileCacheService.invalidateProjectMembers(projectId).catch(noop);
+
+    return updated;
   }
 };
 

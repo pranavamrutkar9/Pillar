@@ -5,6 +5,10 @@ const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     DATABASE_URL: z.string().url(),
+    FRONTEND_URL: z.preprocess(
+      (val) => (val === '' ? undefined : val),
+      z.string().url().default('http://localhost:3000')
+    ),
     NEXTAUTH_SECRET: z.string().optional(),
     GITHUB_CLIENT_ID: z.string().optional(),
     INTERNAL_API_SECRET: z.preprocess(

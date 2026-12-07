@@ -87,14 +87,33 @@ export type ActivityFetchResult =
   | { kind: 'private'; username: string }
   | { kind: 'notFound' };
 
+const DEFAULT_PROFILE_REVALIDATE_SECONDS = 60;
+
+function getProfileRevalidateSeconds(): number {
+  const raw = process.env.PROFILE_REVALIDATE_SECONDS;
+  if (!raw) {
+    return DEFAULT_PROFILE_REVALIDATE_SECONDS;
+  }
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return DEFAULT_PROFILE_REVALIDATE_SECONDS;
+  }
+  return parsed;
+}
+
 async function fetchProfileEndpoint<T extends { status: string }>(
-  path: string
+  path: string,
+  handle: string
 ): Promise<{ kind: 'ok'; data: T } | { kind: 'private'; username: string } | { kind: 'notFound' }> {
   const apiUrl = (process.env.API_URL || 'http://localhost:4000').replace(/\/+$/, '');
   const internalSecret = process.env.INTERNAL_API_SECRET;
+  const normalizedHandle = handle.trim().toLowerCase();
 
   const res = await fetch(`${apiUrl}${path}`, {
-    cache: 'no-store',
+    next: {
+      revalidate: getProfileRevalidateSeconds(),
+      tags: [`profile:${normalizedHandle}`],
+    },
     headers: {
       Accept: 'application/json',
       ...(internalSecret ? { 'x-internal-secret': internalSecret } : {}),
@@ -130,7 +149,8 @@ async function fetchProfileEndpoint<T extends { status: string }>(
 
 export const getProfile = cache(async (username: string): Promise<ProfileFetchResult> => {
   return fetchProfileEndpoint<PublicProfileDto>(
-    `/api/profiles/${encodeURIComponent(username)}`
+    `/api/profiles/${encodeURIComponent(username)}`,
+    username
   );
 });
 
@@ -138,7 +158,8 @@ export const getActivity = cache(
   async (username: string, year?: number): Promise<ActivityFetchResult> => {
     const query = year !== undefined ? `?year=${encodeURIComponent(String(year))}` : '';
     return fetchProfileEndpoint<PublicActivityDto>(
-      `/api/profiles/${encodeURIComponent(username)}/activity${query}`
+      `/api/profiles/${encodeURIComponent(username)}/activity${query}`,
+      username
     );
   }
 );

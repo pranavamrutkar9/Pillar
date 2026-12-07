@@ -15,8 +15,10 @@ import {
   updateUserMeSchema,
   upsertProjectPrivacySchema,
 } from '../validators/profile.schema.js';
+import { profileCacheService } from '../services/profileCache.service.js';
 
 const router = Router();
+const noop = () => {};
 
 const USER_ME_SELECT = {
   id: true,
@@ -78,17 +80,28 @@ router.patch('/me', requireAuth, asyncHandler(async (req, res) => {
   if (parsed.name !== undefined) dataToUpdate.name = parsed.name;
   if (parsed.avatarUrl !== undefined) dataToUpdate.avatarUrl = parsed.avatarUrl;
 
-  const user =
-    Object.keys(dataToUpdate).length > 0
-      ? await prisma.user.update({
-          where: { id: userId },
-          data: dataToUpdate,
-          select: USER_ME_SELECT,
-        })
-      : await prisma.user.findUniqueOrThrow({
-          where: { id: userId },
-          select: USER_ME_SELECT,
-        });
+  if (Object.keys(dataToUpdate).length === 0) {
+    const user = await prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: USER_ME_SELECT,
+    });
+    return successResponse(res, formatUserMe(user));
+  }
+
+  const existing = await prisma.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { name: true, avatarUrl: true },
+  });
+
+  const user = await prisma.user.update({
+    where: { id: userId },
+    data: dataToUpdate,
+    select: USER_ME_SELECT,
+  });
+
+  if (existing.name !== user.name || existing.avatarUrl !== user.avatarUrl) {
+    void profileCacheService.invalidateHandles([user.username]).catch(noop);
+  }
 
   return successResponse(res, formatUserMe(user));
 }));
@@ -142,6 +155,7 @@ router.post('/me/handle', requireAuth, asyncHandler(async (req, res) => {
       data: { username: normalized },
       select: USER_ME_SELECT,
     });
+    void profileCacheService.invalidateHandles([updated.username]).catch(noop);
     return successResponse(res, formatUserMe(updated));
   } catch (err: any) {
     if (err?.code === 'P2002') {
@@ -173,6 +187,8 @@ router.patch('/me/profile-visibility', requireAuth, asyncHandler(async (req, res
     data: { isProfilePublic },
     select: USER_ME_SELECT,
   });
+
+  void profileCacheService.invalidateHandles([updated.username]).catch(noop);
 
   return successResponse(res, formatUserMe(updated));
 }));
@@ -298,6 +314,8 @@ router.put('/me/privacy/:projectId', requireAuth, asyncHandler(async (req, res) 
       ...body,
     },
   });
+
+  void profileCacheService.invalidateUsers([userId]).catch(noop);
 
   return successResponse(res, upserted);
 }));

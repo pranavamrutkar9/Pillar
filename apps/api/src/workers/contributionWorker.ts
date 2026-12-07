@@ -375,6 +375,8 @@ export async function processContributionJob(eventType: string, payload: any): P
   }
 }
 
+// Contribution workers intentionally do not call profileCacheService invalidation;
+// new contribution counts and activity rely on the web fetch cache TTL (PROFILE_REVALIDATE_SECONDS).
 export const contributionWorker =
   isRedisEnabled && redis
     ? new Worker(

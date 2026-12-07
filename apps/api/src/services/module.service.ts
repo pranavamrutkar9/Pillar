@@ -1,5 +1,8 @@
 import { prisma } from "../db/client.js";
 import { eventService } from "./event.service.js";
+import { profileCacheService } from "./profileCache.service.js";
+
+const noop = () => {};
 
 export const moduleService = {
   async getModulesByProject(projectId: string) {
@@ -100,7 +103,12 @@ export const moduleService = {
       }
 
       if (existing.ownerId === ownerId) {
-        return { module: existing, changed: false, historyId: null as string | null };
+        return {
+          module: existing,
+          changed: false,
+          previousOwnerId: existing.ownerId,
+          historyId: null as string | null,
+        };
       }
 
       const now = new Date();
@@ -127,7 +135,12 @@ export const moduleService = {
         select: { id: true, projectId: true, name: true, description: true, ownerId: true },
       });
 
-      return { module: updated, changed: true, historyId: history.id };
+      return {
+        module: updated,
+        changed: true,
+        previousOwnerId: existing.ownerId,
+        historyId: history.id,
+      };
     }, { timeout: 15000 });
 
     if (txResult.changed && txResult.historyId) {
@@ -136,6 +149,7 @@ export const moduleService = {
         { moduleId, historyId: txResult.historyId },
         { projectId, actorId }
       );
+      void profileCacheService.invalidateUsers([txResult.previousOwnerId, ownerId]).catch(noop);
     }
 
     return txResult.module;
