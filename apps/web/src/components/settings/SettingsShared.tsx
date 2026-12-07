@@ -2,7 +2,9 @@ import React from "react";
 import Link from "next/link";
 import { ArrowLeft, Lock } from "lucide-react";
 
-export type SettingsTabId = "statuses" | "labels" | "sharing" | "github";
+import type { ProjectShowcasePolicy } from "../../lib/profilePrivacy";
+
+export type SettingsTabId = "statuses" | "labels" | "sharing" | "github" | "profile";
 
 export interface SettingsStatusRecord {
   id: string;
@@ -51,6 +53,7 @@ export interface SettingsMemberRecord {
   role: string;
   user?: {
     id?: string;
+    name?: string | null;
     email?: string | null;
     username?: string | null;
   };
@@ -67,6 +70,8 @@ export interface SettingsProjectContext {
   deadline?: string | null;
   githubRepositoryId?: string | null;
   githubMergedStatusId?: string | null;
+  showcasePolicy?: ProjectShowcasePolicy;
+  techStack?: string[];
   issueStatuses?: SettingsStatusRecord[];
   issueLabels?: SettingsLabelRecord[];
   members?: SettingsMemberRecord[];
@@ -112,6 +117,12 @@ export const SETTINGS_TABS: ReadonlyArray<{
     shortLabel: "GitHub",
     description: "Configure pull request sync and automatic status transitions on merge.",
   },
+  {
+    id: "profile",
+    label: "Public Profile",
+    shortLabel: "Profile",
+    description: "Configure showcase policy and project tech stack tags for contributor profiles.",
+  },
 ];
 
 export const COLOR_PRESETS: readonly string[] = [
@@ -126,7 +137,13 @@ export const COLOR_PRESETS: readonly string[] = [
 ];
 
 export function normalizeSettingsTab(tab?: string | null): SettingsTabId {
-  if (tab === "statuses" || tab === "labels" || tab === "sharing" || tab === "github") {
+  if (
+    tab === "statuses" ||
+    tab === "labels" ||
+    tab === "sharing" ||
+    tab === "github" ||
+    tab === "profile"
+  ) {
     return tab;
   }
   return "statuses";

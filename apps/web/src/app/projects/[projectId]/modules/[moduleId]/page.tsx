@@ -6,6 +6,10 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "../../../../../lib/auth";
 import { ProjectStoreProvider } from "../../../../../components/ProjectStore";
 import ClientModuleDetailPage from "../../../../../components/ClientModuleDetailPage";
+import {
+  resolveSettingsPermissions,
+  type SettingsProjectContext,
+} from "../../../../../components/settings/SettingsShared";
 
 interface MemberRecord {
   userId: string;
@@ -73,6 +77,11 @@ export default async function ModuleDetailPage(props: {
 
   const isViewer = !!viewerToken && !session?.user;
   const canManage = canUserManageModules(project, session, isViewer);
+  const permissions = resolveSettingsPermissions(
+    project as unknown as SettingsProjectContext,
+    session?.user
+  );
+  const isProjectAdmin = !isViewer && permissions.isProjectAdmin;
 
   return (
     <ProjectStoreProvider
@@ -87,6 +96,7 @@ export default async function ModuleDetailPage(props: {
         cycles={cycles}
         modules={modules}
         canManage={canManage}
+        isProjectAdmin={isProjectAdmin}
         viewerToken={viewerToken}
       />
     </ProjectStoreProvider>

@@ -180,13 +180,15 @@ router.patch('/me/profile-visibility', requireAuth, asyncHandler(async (req, res
 router.get('/me/privacy', requireAuth, asyncHandler(async (req, res) => {
   const userId = req.user!.id;
 
-  const [memberships, savedRows] = await Promise.all([
+  const [memberships, workspaceMemberships, savedRows] = await Promise.all([
     prisma.projectMember.findMany({
       where: { userId },
       select: {
+        role: true,
         project: {
           select: {
             id: true,
+            workspaceId: true,
             name: true,
             slug: true,
             showcasePolicy: true,
@@ -195,6 +197,13 @@ router.get('/me/privacy', requireAuth, asyncHandler(async (req, res) => {
         },
       },
       orderBy: { project: { createdAt: 'asc' } },
+    }),
+    prisma.workspaceMember.findMany({
+      where: { userId },
+      select: {
+        workspaceId: true,
+        role: true,
+      },
     }),
     prisma.userProjectPrivacy.findMany({
       where: { userId },
@@ -212,11 +221,20 @@ router.get('/me/privacy', requireAuth, asyncHandler(async (req, res) => {
   ]);
 
   const savedByProjectId = new Map(savedRows.map((row) => [row.projectId, row]));
+  const workspaceRoleById = new Map(
+    workspaceMemberships.map((wm) => [wm.workspaceId, wm.role])
+  );
 
-  const items = memberships.map(({ project }) => {
+  const items = memberships.map(({ role: projectRole, project }) => {
     const saved = savedByProjectId.get(project.id) ?? DEFAULT_PRIVACY_SETTINGS;
+    const workspaceRole = workspaceRoleById.get(project.workspaceId);
+    const isWorkspaceAdmin = workspaceRole === 'ADMIN';
+    const isProjectAdmin = projectRole === 'ADMIN' || isWorkspaceAdmin;
     return {
       projectId: project.id,
+      workspaceId: project.workspaceId,
+      isWorkspaceAdmin,
+      isProjectAdmin,
       name: project.name,
       slug: project.slug,
       showcasePolicy: project.showcasePolicy,

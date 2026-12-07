@@ -9,6 +9,13 @@ export interface ModuleRecord {
   projectId: string;
   name: string;
   description: string | null;
+  ownerId?: string | null;
+  owner?: {
+    id: string;
+    name?: string | null;
+    username?: string | null;
+    email?: string | null;
+  } | null;
   createdAt: string | Date;
   updatedAt: string | Date;
 }

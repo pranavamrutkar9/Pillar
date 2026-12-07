@@ -3,11 +3,12 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Layers, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, Layers, Pencil, Trash2, UserCheck } from "lucide-react";
 import { useProjectStore } from "./ProjectStore";
 import ClientIssuesPage from "./ClientIssuesPage";
 import ModuleFormDialog, { ModuleRecord } from "./ModuleFormDialog";
 import DeleteModuleDialog from "./DeleteModuleDialog";
+import { assignModuleOwner } from "../actions/profileActions";
 
 interface StatusLike {
   id: string;
@@ -20,11 +21,22 @@ interface CycleSummary {
   name: string;
 }
 
+interface MemberOption {
+  userId: string;
+  user?: {
+    id?: string;
+    name?: string | null;
+    username?: string | null;
+    email?: string | null;
+  } | null;
+}
+
 interface ClientModuleDetailPageProps {
   initialModule: ModuleRecord;
   cycles: CycleSummary[];
   modules: ModuleRecord[];
   canManage: boolean;
+  isProjectAdmin?: boolean;
   viewerToken?: string;
 }
 
@@ -33,6 +45,7 @@ export default function ClientModuleDetailPage({
   cycles,
   modules,
   canManage,
+  isProjectAdmin = false,
   viewerToken,
 }: ClientModuleDetailPageProps) {
   const router = useRouter();
@@ -41,6 +54,11 @@ export default function ClientModuleDetailPage({
   const [prevInitialModule, setPrevInitialModule] = useState<ModuleRecord>(initialModule);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [isSavingOwner, setIsSavingOwner] = useState(false);
+  const [ownerFeedback, setOwnerFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
 
   if (initialModule !== prevInitialModule) {
     setPrevInitialModule(initialModule);
@@ -86,6 +104,64 @@ export default function ClientModuleDetailPage({
     const percentage = total > 0 ? Math.round((done / total) * 100) : 0;
     return { total, done, inProgress, todo, percentage };
   }, [issues, resolvedStatuses]);
+
+  const projectMembers: MemberOption[] = useMemo(
+    () => (Array.isArray(project?.members) ? (project.members as MemberOption[]) : []),
+    [project?.members]
+  );
+
+  const currentOwnerName = useMemo(() => {
+    if (!mod.ownerId) return "Unassigned";
+    const match =
+      projectMembers.find(
+        (m) => m.userId === mod.ownerId || m.user?.id === mod.ownerId
+      ) ||
+      (Array.isArray(resolvedMembers)
+        ? (resolvedMembers as MemberOption[]).find(
+            (m) => m.userId === mod.ownerId || m.user?.id === mod.ownerId
+          )
+        : undefined);
+
+    return (
+      mod.owner?.name ??
+      mod.owner?.username ??
+      match?.user?.name ??
+      match?.user?.username ??
+      match?.user?.email ??
+      "Assigned"
+    );
+  }, [mod.ownerId, mod.owner, projectMembers, resolvedMembers]);
+
+  const handleOwnerChange = async (nextOwnerId: string) => {
+    if (!isProjectAdmin || isSavingOwner) return;
+    const normalizedOwnerId = nextOwnerId ? nextOwnerId : null;
+    setIsSavingOwner(true);
+    setOwnerFeedback(null);
+    try {
+      const res = await assignModuleOwner(project.id, mod.id, normalizedOwnerId);
+      if (!res.success) {
+        setOwnerFeedback({ type: "error", message: res.error });
+        return;
+      }
+      setMod((prev) => ({
+        ...prev,
+        ownerId: res.data.ownerId ?? normalizedOwnerId,
+        owner: null,
+      }));
+      setOwnerFeedback({
+        type: "success",
+        message: normalizedOwnerId ? "Updated module owner." : "Module unassigned.",
+      });
+      router.refresh();
+    } catch (err: unknown) {
+      setOwnerFeedback({
+        type: "error",
+        message: err instanceof Error ? err.message : "Failed to update module owner.",
+      });
+    } finally {
+      setIsSavingOwner(false);
+    }
+  };
 
   const handleModuleUpdated = (updated: ModuleRecord) => {
     setMod((prev) => ({ ...prev, ...updated }));
@@ -134,26 +210,80 @@ export default function ClientModuleDetailPage({
             </div>
           </div>
 
-          {canManage && (
-            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-              <button
-                type="button"
-                onClick={() => setIsEditOpen(true)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-muted/40 hover:bg-muted text-foreground transition-colors cursor-pointer"
-              >
-                <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
-                <span>Edit</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsDeleteOpen(true)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-destructive/30 bg-destructive/10 hover:bg-destructive/20 text-destructive transition-colors cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete</span>
-              </button>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-center">
+            {isProjectAdmin ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  htmlFor="module-owner-select"
+                  className="text-xs font-medium text-muted-foreground flex items-center gap-1"
+                >
+                  <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Owner</span>
+                </label>
+                <select
+                  id="module-owner-select"
+                  value={mod.ownerId ?? ""}
+                  disabled={isSavingOwner}
+                  onChange={(e) => handleOwnerChange(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+                >
+                  <option value="">Unassigned</option>
+                  {projectMembers.map((member) => {
+                    const memberId = member.user?.id || member.userId;
+                    const label =
+                      member.user?.name ??
+                      member.user?.username ??
+                      member.user?.email ??
+                      memberId;
+                    return (
+                      <option key={memberId} value={memberId}>
+                        {label}
+                      </option>
+                    );
+                  })}
+                </select>
+                {ownerFeedback && (
+                  <span
+                    role="status"
+                    className={`text-xs font-medium ${
+                      ownerFeedback.type === "success"
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-red-500 dark:text-red-400"
+                    }`}
+                  >
+                    {ownerFeedback.message}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border bg-muted/40 text-xs text-muted-foreground">
+                <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Owner:</span>
+                <span className="font-medium text-foreground">{currentOwnerName}</span>
+              </div>
+            )}
+
+            {canManage && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsEditOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-border bg-muted/40 hover:bg-muted text-foreground transition-colors cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
+                  <span>Edit</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsDeleteOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-destructive/30 bg-destructive/10 hover:bg-destructive/20 text-destructive transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </div>
 

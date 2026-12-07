@@ -5,6 +5,7 @@ import {
   AlertCircle,
   CheckCircle2,
   GitBranch,
+  Globe,
   Layers,
   Lock,
   Settings,
@@ -17,6 +18,7 @@ import WorkflowStatusesTab from "./settings/WorkflowStatusesTab";
 import IssueLabelsTab from "./settings/IssueLabelsTab";
 import PublicSharingTab from "./settings/PublicSharingTab";
 import GithubIntegrationTab from "./settings/GithubIntegrationTab";
+import PublicProfileTab from "./settings/PublicProfileTab";
 import {
   SETTINGS_TABS,
   SettingsLabelRecord,
@@ -41,6 +43,7 @@ const TAB_ICONS: Record<SettingsTabId, React.ComponentType<{ className?: string 
   labels: Tag,
   sharing: Share2,
   github: GitBranch,
+  profile: Globe,
 };
 
 export default function ProjectSettings({
@@ -109,6 +112,8 @@ export default function ProjectSettings({
         return permissions.isWorkspaceAdmin ? String(shares.length) : null;
       case "github":
         return project.githubRepositoryId ? "Linked" : "Unlinked";
+      case "profile":
+        return project.techStack?.length ? String(project.techStack.length) : null;
     }
   };
 
@@ -287,6 +292,18 @@ export default function ProjectSettings({
             statuses={statuses}
             pullRequests={initialPullRequests}
             canManage={permissions.isProjectAdmin}
+            onNotify={setFeedback}
+          />
+        )}
+
+        {activeTab === "profile" && (
+          <PublicProfileTab
+            workspaceId={project.workspaceId}
+            projectId={project.id}
+            initialShowcasePolicy={project.showcasePolicy ?? "NONE"}
+            initialTechStack={project.techStack ?? []}
+            isWorkspaceAdmin={permissions.isWorkspaceAdmin}
+            isProjectAdmin={permissions.isProjectAdmin}
             onNotify={setFeedback}
           />
         )}
