@@ -10,6 +10,8 @@ export interface UserMeRecord {
   githubUsername: string | null;
   isProfilePublic: boolean;
   hasValidHandle: boolean;
+  handleChangesRemaining: number;
+  previousHandles: string[];
   createdAt: string;
   _count?: {
     workspaceMembers: number;

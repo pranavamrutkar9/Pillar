@@ -70,6 +70,11 @@ export interface PrivateProfileDto {
   username: string;
 }
 
+export interface RedirectProfileDto {
+  status: 'REDIRECT';
+  username: string;
+}
+
 export interface PublicActivityDto {
   status: 'PUBLIC';
   year: number | 'rolling';
@@ -80,11 +85,13 @@ export interface PublicActivityDto {
 export type ProfileFetchResult =
   | { kind: 'ok'; data: PublicProfileDto }
   | { kind: 'private'; username: string }
+  | { kind: 'redirect'; to: string }
   | { kind: 'notFound' };
 
 export type ActivityFetchResult =
   | { kind: 'ok'; data: PublicActivityDto }
   | { kind: 'private'; username: string }
+  | { kind: 'redirect'; to: string }
   | { kind: 'notFound' };
 
 const DEFAULT_PROFILE_REVALIDATE_SECONDS = 60;
@@ -104,7 +111,12 @@ function getProfileRevalidateSeconds(): number {
 async function fetchProfileEndpoint<T extends { status: string }>(
   path: string,
   handle: string
-): Promise<{ kind: 'ok'; data: T } | { kind: 'private'; username: string } | { kind: 'notFound' }> {
+): Promise<
+  | { kind: 'ok'; data: T }
+  | { kind: 'private'; username: string }
+  | { kind: 'redirect'; to: string }
+  | { kind: 'notFound' }
+> {
   const apiUrl = (process.env.API_URL || 'http://localhost:4000').replace(/\/+$/, '');
   const internalSecret = process.env.INTERNAL_API_SECRET;
   const normalizedHandle = handle.trim().toLowerCase();
@@ -130,7 +142,7 @@ async function fetchProfileEndpoint<T extends { status: string }>(
 
   const json = (await res.json()) as {
     success?: boolean;
-    data?: (T & { username?: string }) | PrivateProfileDto;
+    data?: (T & { username?: string }) | PrivateProfileDto | RedirectProfileDto;
   };
 
   if (!json?.success || !json.data) {
@@ -141,6 +153,13 @@ async function fetchProfileEndpoint<T extends { status: string }>(
     return {
       kind: 'private',
       username: (json.data as PrivateProfileDto).username,
+    };
+  }
+
+  if (json.data.status === 'REDIRECT') {
+    return {
+      kind: 'redirect',
+      to: (json.data as RedirectProfileDto).username,
     };
   }
 

@@ -7,6 +7,7 @@ import { ThemeProvider } from "@/components/ThemeProvider";
 const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),
   title: "Pillar",
   description: "A clean, subtle, and focused issue tracker and engineering platform for modern development teams.",
   icons: {

@@ -4,7 +4,12 @@ import { prisma } from '../db/client.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { errorResponse, successResponse } from '../lib/apiResponse.js';
-import { hasValidHandle, validateUsername } from '../lib/username.js';
+import {
+  hasValidHandle,
+  MAX_HANDLE_RENAMES_PER_WINDOW,
+  planRename,
+  validateUsername,
+} from '../lib/username.js';
 import {
   allowedVisibilitiesForPolicy,
   resolveEffectiveVisibility,
@@ -29,6 +34,13 @@ const USER_ME_SELECT = {
   githubUsername: true,
   isProfilePublic: true,
   createdAt: true,
+  usernameRedirects: {
+    select: {
+      previousUsername: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: 'desc' as const },
+  },
   _count: {
     select: {
       workspaceMembers: true,
@@ -50,10 +62,25 @@ const DEFAULT_PRIVACY_SETTINGS = {
   includeInHeatmap: false,
 };
 
-function formatUserMe<T extends { username: string | null }>(user: T) {
+const RENAME_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+function formatUserMe<
+  T extends {
+    username: string | null;
+    usernameRedirects?: Array<{ previousUsername: string; createdAt: Date }>;
+  },
+>(user: T) {
+  const { usernameRedirects = [], ...rest } = user;
+  const windowCutoffMs = Date.now() - RENAME_WINDOW_MS;
+  const recentRenameCount = usernameRedirects.filter(
+    (r) => r.createdAt.getTime() >= windowCutoffMs
+  ).length;
+
   return {
-    ...user,
+    ...rest,
     hasValidHandle: hasValidHandle(user.username),
+    handleChangesRemaining: Math.max(0, MAX_HANDLE_RENAMES_PER_WINDOW - recentRenameCount),
+    previousHandles: usernameRedirects.map((r) => r.previousUsername),
   };
 }
 
@@ -155,8 +182,145 @@ router.post('/me/handle', requireAuth, asyncHandler(async (req, res) => {
       data: { username: normalized },
       select: USER_ME_SELECT,
     });
-    void profileCacheService.invalidateHandles([updated.username]).catch(noop);
+    void profileCacheService
+    .invalidateHandles([
+      updated.username,
+      ...updated.usernameRedirects.map((r) => r.previousUsername),
+    ])
+    .catch(noop);
     return successResponse(res, formatUserMe(updated));
+  } catch (err: any) {
+    if (err?.code === 'P2002') {
+      return errorResponse(res, 'Handle is already taken', 409);
+    }
+    throw err;
+  }
+}));
+
+router.patch('/me/handle', requireAuth, asyncHandler(async (req, res) => {
+  const userId = req.user!.id;
+  const { username } = claimHandleSchema.parse(req.body);
+
+  try {
+    const outcome = await prisma.$transaction(async (tx) => {
+      const currentUser = await tx.user.findUnique({
+        where: { id: userId },
+        select: { id: true, username: true },
+      });
+
+      if (!currentUser) {
+        throw Object.assign(new Error('User not found'), { name: 'NotFoundError' });
+      }
+
+      if (!hasValidHandle(currentUser.username) || !currentUser.username) {
+        return {
+          ok: false as const,
+          status: 400,
+          message: 'Claim your initial handle before renaming',
+        };
+      }
+
+      const windowStart = new Date(Date.now() - RENAME_WINDOW_MS);
+      const ownRedirects = await tx.usernameRedirect.findMany({
+        where: { userId },
+        select: { id: true, previousUsername: true, createdAt: true },
+      });
+      const recentRenameCount = ownRedirects.filter(
+        (r) => r.createdAt >= windowStart
+      ).length;
+
+      const plan = planRename(currentUser.username, username, ownRedirects, recentRenameCount);
+      if (!plan.ok) {
+        return {
+          ok: false as const,
+          status: plan.status,
+          message: plan.error,
+        };
+      }
+
+      if (plan.kind === 'noop') {
+        const current = await tx.user.findUniqueOrThrow({
+          where: { id: userId },
+          select: USER_ME_SELECT,
+        });
+        return {
+          ok: true as const,
+          kind: 'noop' as const,
+          oldHandle: currentUser.username,
+          user: current,
+        };
+      }
+
+      const [existingUser, existingOtherRedirect] = await Promise.all([
+        tx.user.findFirst({
+          where: {
+            username: { equals: plan.normalized, mode: 'insensitive' },
+            NOT: { id: userId },
+          },
+          select: { id: true },
+        }),
+        tx.usernameRedirect.findFirst({
+          where: {
+            previousUsername: { equals: plan.normalized, mode: 'insensitive' },
+            NOT: { userId },
+          },
+          select: { id: true },
+        }),
+      ]);
+
+      if (existingUser || existingOtherRedirect) {
+        return {
+          ok: false as const,
+          status: 409,
+          message: 'Handle is already taken',
+        };
+      }
+
+      if (plan.deleteRedirectId) {
+        await tx.usernameRedirect.delete({
+          where: { id: plan.deleteRedirectId },
+        });
+      }
+
+      if (plan.createRedirectFor) {
+        await tx.usernameRedirect.create({
+          data: {
+            userId,
+            previousUsername: plan.createRedirectFor,
+          },
+        });
+      }
+
+      const updated = await tx.user.update({
+        where: { id: userId },
+        data: { username: plan.normalized },
+        select: USER_ME_SELECT,
+      });
+
+      return {
+        ok: true as const,
+        kind: plan.kind,
+        oldHandle: currentUser.username,
+        previousHandles: updated.usernameRedirects.map((r) => r.previousUsername),
+        user: updated,
+      };
+    }, { maxWait: 10000, timeout: 25000 });
+
+    if (!outcome.ok) {
+      return errorResponse(res, outcome.message, outcome.status);
+    }
+
+    if (outcome.kind !== 'noop') {
+      void profileCacheService
+        .invalidateHandles([
+          outcome.oldHandle,
+          outcome.user.username,
+          ...outcome.previousHandles,
+        ])
+        .catch(noop);
+    }
+
+    return successResponse(res, formatUserMe(outcome.user));
   } catch (err: any) {
     if (err?.code === 'P2002') {
       return errorResponse(res, 'Handle is already taken', 409);
@@ -188,7 +352,12 @@ router.patch('/me/profile-visibility', requireAuth, asyncHandler(async (req, res
     select: USER_ME_SELECT,
   });
 
-  void profileCacheService.invalidateHandles([updated.username]).catch(noop);
+  void profileCacheService
+    .invalidateHandles([
+      updated.username,
+      ...updated.usernameRedirects.map((r) => r.previousUsername),
+    ])
+    .catch(noop);
 
   return successResponse(res, formatUserMe(updated));
 }));

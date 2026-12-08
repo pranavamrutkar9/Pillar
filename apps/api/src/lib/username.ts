@@ -105,3 +105,68 @@ export function validateUsername(raw: string): {
   }
   return { valid: true, normalized };
 }
+
+export const MAX_HANDLE_RENAMES_PER_WINDOW = 2;
+
+export interface OwnRedirectEntry {
+  id: string;
+  previousUsername: string;
+}
+
+export type RenamePlanResult =
+  | { ok: false; status: 400 | 429; error: string }
+  | {
+      ok: true;
+      kind: 'noop' | 'caseOnly' | 'rename';
+      normalized: string;
+      createRedirectFor?: string;
+      deleteRedirectId?: string;
+    };
+
+export function planRename(
+  current: string,
+  requested: string,
+  ownRedirects: readonly OwnRedirectEntry[],
+  recentRenameCount: number
+): RenamePlanResult {
+  const validation = validateUsername(requested);
+  if (!validation.valid) {
+    return {
+      ok: false,
+      status: 400,
+      error: validation.error || 'Invalid username',
+    };
+  }
+
+  const target = validation.normalized;
+  const currentTrimmed = current.trim();
+  const currentNormalized = normalizeUsername(current);
+
+  if (currentTrimmed === target) {
+    return { ok: true, kind: 'noop', normalized: target };
+  }
+
+  if (currentNormalized === target) {
+    return { ok: true, kind: 'caseOnly', normalized: target };
+  }
+
+  if (recentRenameCount >= MAX_HANDLE_RENAMES_PER_WINDOW) {
+    return {
+      ok: false,
+      status: 429,
+      error: `You can rename your handle at most ${MAX_HANDLE_RENAMES_PER_WINDOW} times every 30 days.`,
+    };
+  }
+
+  const matchedOwnRedirect = ownRedirects.find(
+    (entry) => normalizeUsername(entry.previousUsername) === target
+  );
+
+  return {
+    ok: true,
+    kind: 'rename',
+    normalized: target,
+    createRedirectFor: currentNormalized,
+    ...(matchedOwnRedirect ? { deleteRedirectId: matchedOwnRedirect.id } : {}),
+  };
+}

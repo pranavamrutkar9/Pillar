@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import { getActivity, getProfile } from '@/lib/profileApi';
 import { ProfileHeader } from '@/components/profile/ProfileHeader';
 import { WorkMetricsGrid } from '@/components/profile/WorkMetricsGrid';
@@ -68,6 +68,13 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     };
   }
 
+  if (profile.kind === 'redirect') {
+    return {
+      title: 'Redirecting · Pillar',
+      robots: { index: false, follow: false },
+    };
+  }
+
   const { user, totals, projects } = profile.data;
   const description = `${totals.issuesClosed} issues closed · ${totals.adrsAuthored} ADRs · ${totals.rfcsAuthored} RFCs · ${totals.prsMerged} PRs merged across ${projects.length} ${projects.length === 1 ? 'project' : 'projects'} on Pillar.`;
 
@@ -92,15 +99,30 @@ export default async function PublicProfilePage({ params, searchParams }: PagePr
     notFound();
   }
 
+  const selectedYear = parseYearParam(resolvedSearchParams.year);
+
+  if (profile.kind === 'redirect') {
+    const targetUrl = selectedYear
+      ? `/${encodeURIComponent(profile.to)}?year=${selectedYear}`
+      : `/${encodeURIComponent(profile.to)}`;
+    permanentRedirect(targetUrl);
+  }
+
   if (profile.kind === 'private') {
     return <PrivateProfile username={profile.username} />;
   }
 
-  const selectedYear = parseYearParam(resolvedSearchParams.year);
   const activity = await getActivity(handle, selectedYear);
 
   if (activity.kind === 'notFound') {
     notFound();
+  }
+
+  if (activity.kind === 'redirect') {
+    const targetUrl = selectedYear
+      ? `/${encodeURIComponent(activity.to)}?year=${selectedYear}`
+      : `/${encodeURIComponent(activity.to)}`;
+    permanentRedirect(targetUrl);
   }
 
   if (activity.kind === 'private') {

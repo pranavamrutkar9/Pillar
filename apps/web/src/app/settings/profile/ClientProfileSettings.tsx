@@ -10,12 +10,12 @@ import {
   CheckCircle2,
   ExternalLink,
   Globe,
-  Lock,
 } from "lucide-react";
 import {
   claimHandle,
   getMe,
   getPrivacy,
+  renameHandle,
   setProfileVisibility,
   updateMe,
 } from "../../../actions/profileActions";
@@ -76,6 +76,9 @@ function ProfileSettingsForm({
 
   const [handleInput, setHandleInput] = useState("");
   const [isClaimingHandle, setIsClaimingHandle] = useState(false);
+  const [renameInput, setRenameInput] = useState("");
+  const [showRenameConfirm, setShowRenameConfirm] = useState(false);
+  const [isRenamingHandle, setIsRenamingHandle] = useState(false);
   const [handleError, setHandleError] = useState<string | null>(null);
   const [handleSuccess, setHandleSuccess] = useState<string | null>(null);
 
@@ -171,6 +174,7 @@ function ProfileSettingsForm({
   };
 
   const handleFormatCheck = validateHandleFormatClient(handleInput);
+  const renameFormatCheck = validateHandleFormatClient(renameInput);
 
   const handleClaimSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -198,6 +202,50 @@ function ProfileSettingsForm({
       setHandleError(err instanceof Error ? err.message : "Failed to claim handle.");
     } finally {
       setIsClaimingHandle(false);
+    }
+  };
+
+  const handleRequestRename = (e: React.FormEvent) => {
+    e.preventDefault();
+    setHandleError(null);
+    setHandleSuccess(null);
+
+    if (!renameFormatCheck.valid) {
+      setHandleError(renameFormatCheck.error || "Invalid handle format.");
+      return;
+    }
+
+    if (profileData?.username && renameFormatCheck.normalized === profileData.username) {
+      setHandleError("Enter a different handle from your current one.");
+      return;
+    }
+
+    setShowRenameConfirm(true);
+  };
+
+  const handleConfirmRename = async () => {
+    if (!renameFormatCheck.valid || isRenamingHandle) return;
+    setIsRenamingHandle(true);
+    setHandleError(null);
+    setHandleSuccess(null);
+    try {
+      const res = await renameHandle(renameFormatCheck.normalized);
+      if (!res.success) {
+        setHandleError(res.error);
+        setShowRenameConfirm(false);
+        return;
+      }
+      const updated = res.data;
+      setProfileData(updated);
+      setRenameInput("");
+      setShowRenameConfirm(false);
+      setHandleSuccess(`Renamed handle to /${updated.username}.`);
+      router.refresh();
+    } catch (err: unknown) {
+      setHandleError(err instanceof Error ? err.message : "Failed to rename handle.");
+      setShowRenameConfirm(false);
+    } finally {
+      setIsRenamingHandle(false);
     }
   };
 
@@ -569,14 +617,126 @@ function ProfileSettingsForm({
                 </span>
 
                 {profileData?.hasValidHandle ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
-                    <code className="text-sm font-mono text-zinc-900 dark:text-zinc-100 break-all">
-                      {fullPublicUrl}
-                    </code>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
-                      <Lock className="w-3 h-3" aria-hidden="true" />
-                      Claimed
-                    </span>
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+                      <code className="text-sm font-mono text-zinc-900 dark:text-zinc-100 break-all">
+                        {fullPublicUrl}
+                      </code>
+                      <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
+                        {profileData.handleChangesRemaining ?? 0} of 2 renames left (30d)
+                      </span>
+                    </div>
+
+                    <form onSubmit={handleRequestRename} className="space-y-2.5">
+                      <label
+                        htmlFor="rename-handle-input"
+                        className="text-xs text-zinc-600 dark:text-zinc-400 block"
+                      >
+                        Change handle (3–30 lowercase letters, digits, hyphens, or underscores).
+                      </label>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <div className="flex items-center flex-1 min-w-0 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 focus-within:ring-2 focus-within:ring-black dark:focus-within:ring-white overflow-hidden">
+                          <span className="px-3 py-2 text-xs sm:text-sm font-mono text-zinc-500 bg-zinc-50 dark:bg-zinc-950 border-r border-zinc-200 dark:border-zinc-800 shrink-0 max-w-[45%] truncate">
+                            {origin ? `${origin}/` : "/"}
+                          </span>
+                          <input
+                            id="rename-handle-input"
+                            type="text"
+                            value={renameInput}
+                            onChange={(e) => {
+                              setRenameInput(e.target.value);
+                              setHandleError(null);
+                              setHandleSuccess(null);
+                              setShowRenameConfirm(false);
+                            }}
+                            placeholder="new-handle"
+                            autoComplete="off"
+                            spellCheck={false}
+                            aria-describedby="rename-handle-hint"
+                            className="w-full min-w-0 px-3 py-2 text-sm font-mono bg-transparent text-zinc-900 dark:text-zinc-100 focus:outline-none"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={!renameInput.trim() || isRenamingHandle}
+                          className="px-4 py-2 text-xs font-medium rounded-md text-white bg-black dark:text-black dark:bg-white hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors disabled:opacity-40 shrink-0"
+                        >
+                          Change handle
+                        </button>
+                      </div>
+
+                      <p
+                        id="rename-handle-hint"
+                        className={`text-xs ${
+                          renameInput.length > 0 && !renameFormatCheck.valid
+                            ? "text-amber-600 dark:text-amber-400"
+                            : "text-zinc-500 dark:text-zinc-400"
+                        }`}
+                      >
+                        {renameInput.length > 0 && !renameFormatCheck.valid
+                          ? renameFormatCheck.error
+                          : renameInput.trim()
+                          ? `New URL: ${origin ? `${origin}/` : "/"}${renameFormatCheck.normalized}`
+                          : "You can switch back to any of your previously owned handles later."}
+                      </p>
+                    </form>
+
+                    {showRenameConfirm && (
+                      <div
+                        role="region"
+                        aria-label="Confirm handle rename"
+                        className="rounded-lg border border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/30 p-3.5 space-y-3"
+                      >
+                        <p className="text-xs sm:text-sm text-amber-950 dark:text-amber-200">
+                          Your old link keeps redirecting to your new one. You&apos;ll keep the old
+                          handle reserved, and you can switch back to it.
+                        </p>
+                        <div className="flex items-center gap-2 justify-end">
+                          <button
+                            type="button"
+                            onClick={() => setShowRenameConfirm(false)}
+                            disabled={isRenamingHandle}
+                            className="px-3 py-1.5 text-xs font-medium rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleConfirmRename}
+                            disabled={isRenamingHandle}
+                            className="px-3.5 py-1.5 text-xs font-medium rounded-md bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            {isRenamingHandle ? "Renaming..." : "Confirm rename"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {(profileData.previousHandles?.length ?? 0) > 0 && (
+                      <div className="space-y-1.5">
+                        <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400 block">
+                          Previous handles (redirecting to /{profileData.username})
+                        </span>
+                        <div className="flex flex-wrap gap-2">
+                          {profileData.previousHandles.map((prevHandle) => (
+                            <button
+                              key={prevHandle}
+                              type="button"
+                              onClick={() => {
+                                setRenameInput(prevHandle);
+                                setHandleError(null);
+                                setHandleSuccess(null);
+                                setShowRenameConfirm(false);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-800 transition-colors"
+                              title={`Switch back to /${prevHandle}`}
+                            >
+                              <span>/{prevHandle}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <form onSubmit={handleClaimSubmit} className="space-y-2.5">

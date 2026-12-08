@@ -96,6 +96,26 @@ export async function claimHandle(username: string): Promise<ActionResult<UserMe
   }
 }
 
+export async function renameHandle(username: string): Promise<ActionResult<UserMeRecord>> {
+  try {
+    const res = await fetch(`${getApiUrl()}/api/users/me/handle`, {
+      method: "PATCH",
+      headers: await getAuthHeaders(),
+      body: JSON.stringify({ username }),
+    });
+    const result = await parseApiResponse<UserMeRecord>(res, "Failed to rename handle");
+    if (result.success) {
+      revalidatePath("/settings/profile");
+      if (result.data.username) {
+        revalidatePath(`/${result.data.username}`);
+      }
+    }
+    return result;
+  } catch {
+    return { success: false, error: "Unable to reach the server.", status: 503 };
+  }
+}
+
 export async function setProfileVisibility(
   isProfilePublic: boolean
 ): Promise<ActionResult<UserMeRecord>> {

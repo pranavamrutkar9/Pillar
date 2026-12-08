@@ -7,7 +7,12 @@ import {
 } from '@prisma/client';
 import { prisma } from '../db/client.js';
 import { toUtcDateKey } from '../lib/utcDate.js';
-import { isValidHandleFormat, normalizeUsername, RESERVED_USERNAMES } from '../lib/username.js';
+import {
+  hasValidHandle,
+  isValidHandleFormat,
+  normalizeUsername,
+  RESERVED_USERNAMES,
+} from '../lib/username.js';
 import { resolveEffectiveVisibility } from './profilePrivacy.service.js';
 import {
   inferSkills,
@@ -137,6 +142,11 @@ export interface PublicProfileDto {
 
 export interface PrivateProfileDto {
   status: 'PRIVATE';
+  username: string;
+}
+
+export interface RedirectProfileDto {
+  status: 'REDIRECT';
   username: string;
 }
 
@@ -547,13 +557,19 @@ export function buildPublicActivity(
   };
 }
 
-async function resolvePublicTargetUser(handle: string) {
+type TargetResolution =
+  | { kind: 'notFound' }
+  | { kind: 'private'; username: string }
+  | { kind: 'redirect'; username: string }
+  | { kind: 'public'; userId: string };
+
+async function resolvePublicTargetUser(handle: string): Promise<TargetResolution> {
   const normalized = normalizeUsername(handle);
   if (!isValidHandleFormat(normalized) || RESERVED_USERNAMES.has(normalized)) {
-    return null;
+    return { kind: 'notFound' };
   }
 
-  return prisma.user.findFirst({
+  const user = await prisma.user.findFirst({
     where: {
       username: { equals: normalized, mode: 'insensitive' },
     },
@@ -563,6 +579,37 @@ async function resolvePublicTargetUser(handle: string) {
       isProfilePublic: true,
     },
   });
+
+  if (user) {
+    if (!user.username) {
+      return { kind: 'notFound' };
+    }
+    if (!user.isProfilePublic) {
+      return { kind: 'private', username: user.username };
+    }
+    return { kind: 'public', userId: user.id };
+  }
+
+  const redirect = await prisma.usernameRedirect.findFirst({
+    where: {
+      previousUsername: { equals: normalized, mode: 'insensitive' },
+    },
+    select: {
+      user: {
+        select: {
+          username: true,
+          isProfilePublic: true,
+        },
+      },
+    },
+  });
+
+  const target = redirect?.user;
+  if (!target || !target.isProfilePublic || !hasValidHandle(target.username) || !target.username) {
+    return { kind: 'notFound' };
+  }
+
+  return { kind: 'redirect', username: target.username };
 }
 
 export const profileService = {
@@ -570,38 +617,40 @@ export const profileService = {
   buildPublicProfile,
   buildPublicActivity,
 
-  async getPublicProfile(handle: string): Promise<PublicProfileDto | PrivateProfileDto | null> {
-    const user = await resolvePublicTargetUser(handle);
-    if (!user || !user.username) {
+  async getPublicProfile(
+    handle: string
+  ): Promise<PublicProfileDto | PrivateProfileDto | RedirectProfileDto | null> {
+    const resolved = await resolvePublicTargetUser(handle);
+    if (resolved.kind === 'notFound') {
       return null;
     }
-    if (!user.isProfilePublic) {
-      return {
-        status: 'PRIVATE',
-        username: user.username,
-      };
+    if (resolved.kind === 'private') {
+      return { status: 'PRIVATE', username: resolved.username };
+    }
+    if (resolved.kind === 'redirect') {
+      return { status: 'REDIRECT', username: resolved.username };
     }
 
-    const data = await loadProfileData(user.id);
+    const data = await loadProfileData(resolved.userId);
     return buildPublicProfile(data);
   },
 
   async getPublicActivity(
     handle: string,
     year?: number
-  ): Promise<PublicActivityDto | PrivateProfileDto | null> {
-    const user = await resolvePublicTargetUser(handle);
-    if (!user || !user.username) {
+  ): Promise<PublicActivityDto | PrivateProfileDto | RedirectProfileDto | null> {
+    const resolved = await resolvePublicTargetUser(handle);
+    if (resolved.kind === 'notFound') {
       return null;
     }
-    if (!user.isProfilePublic) {
-      return {
-        status: 'PRIVATE',
-        username: user.username,
-      };
+    if (resolved.kind === 'private') {
+      return { status: 'PRIVATE', username: resolved.username };
+    }
+    if (resolved.kind === 'redirect') {
+      return { status: 'REDIRECT', username: resolved.username };
     }
 
-    const data = await loadProfileData(user.id);
+    const data = await loadProfileData(resolved.userId);
     return buildPublicActivity(data, year);
   },
 };
