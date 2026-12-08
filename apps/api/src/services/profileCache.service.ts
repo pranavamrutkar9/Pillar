@@ -3,7 +3,12 @@ import { env } from '../config/env.js';
 import { isValidHandleFormat, normalizeUsername } from '../lib/username.js';
 
 const REVALIDATE_TIMEOUT_MS = 2000;
+const REVALIDATE_RETRY_DELAY_MS = 500;
 const MAX_BATCH_SIZE = 100;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export function normalizeHandlesForInvalidation(
   names: Iterable<string | null | undefined>
@@ -21,10 +26,37 @@ export function normalizeHandlesForInvalidation(
   return Array.from(unique);
 }
 
+async function sendRevalidateBatch(
+  endpoint: string,
+  secret: string,
+  batch: string[]
+): Promise<{ ok: true } | { ok: false; detail: string }> {
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-revalidate-secret': secret,
+      },
+      body: JSON.stringify({ usernames: batch }),
+      signal: AbortSignal.timeout(REVALIDATE_TIMEOUT_MS),
+    });
+
+    if (res.ok) {
+      return { ok: true };
+    }
+    return { ok: false, detail: `HTTP ${res.status}` };
+  } catch (err: unknown) {
+    const reason = err instanceof Error ? err.name : 'UnknownError';
+    return { ok: false, detail: reason };
+  }
+}
+
 export const profileCacheService = {
   /**
    * Immediately purges cached public profile & activity fetches on the Next.js server.
-   * Never throws; failures are logged as a single warning without payload or secret.
+   * Retries once after 500ms on non-2xx or timeout/network error.
+   * Never throws; logs one warning line per failed purge without payload or secret.
    */
   async invalidateHandles(names: Iterable<string | null | undefined>): Promise<void> {
     try {
@@ -51,18 +83,13 @@ export const profileCacheService = {
 
       for (let i = 0; i < handles.length; i += MAX_BATCH_SIZE) {
         const batch = handles.slice(i, i + MAX_BATCH_SIZE);
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-revalidate-secret': secret,
-          },
-          body: JSON.stringify({ usernames: batch }),
-          signal: AbortSignal.timeout(REVALIDATE_TIMEOUT_MS),
-        });
-
-        if (!res.ok) {
-          console.warn(`[profileCache] Revalidate request failed with HTTP ${res.status}`);
+        let attempt = await sendRevalidateBatch(endpoint, secret, batch);
+        if (!attempt.ok) {
+          await sleep(REVALIDATE_RETRY_DELAY_MS);
+          attempt = await sendRevalidateBatch(endpoint, secret, batch);
+        }
+        if (!attempt.ok) {
+          console.warn(`[profileCache] Revalidate request failed (${attempt.detail})`);
         }
       }
     } catch (err: unknown) {
