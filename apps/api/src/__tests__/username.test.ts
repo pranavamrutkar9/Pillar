@@ -58,11 +58,17 @@ describe('planRename', () => {
     });
   });
 
-  it('rejects renames when recentRenameCount >= 2 with 429', () => {
+  it('rejects renames when recentRenameCount >= 2 with 429 even when reclaiming own redirect', () => {
     const res = planRename('alice_dev', 'charlie_dev', ownRedirects, 2);
     expect(res.ok).toBe(false);
     if (!res.ok) {
       expect(res.status).toBe(429);
+    }
+
+    const reclaimBlocked = planRename('alice_dev', 'old_a', ownRedirects, 2);
+    expect(reclaimBlocked.ok).toBe(false);
+    if (!reclaimBlocked.ok) {
+      expect(reclaimBlocked.status).toBe(429);
     }
   });
 

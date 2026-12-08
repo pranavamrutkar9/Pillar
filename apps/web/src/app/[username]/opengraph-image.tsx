@@ -79,6 +79,7 @@ export default async function OpenGraphImage({
   const { user, totals, skills } = profile.data;
   const adrsAndRfcs = totals.adrsAuthored + totals.rfcsAuthored;
   const topSkills = skills.slice(0, 3).map((s) => s.name);
+  const showSeparateHandle = user.displayName.trim() !== user.username;
 
   return new ImageResponse(
     (
@@ -107,12 +108,20 @@ export default async function OpenGraphImage({
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          <div style={{ display: 'flex', fontSize: '56px', fontWeight: 700, lineHeight: 1.1 }}>
-            {user.displayName}
-          </div>
-          <div style={{ display: 'flex', fontSize: '30px', color: '#a1a1aa' }}>
-            {`@${user.username}`}
-          </div>
+          {showSeparateHandle ? (
+            <>
+              <div style={{ display: 'flex', fontSize: '56px', fontWeight: 700, lineHeight: 1.1 }}>
+                {user.displayName}
+              </div>
+              <div style={{ display: 'flex', fontSize: '30px', color: '#a1a1aa' }}>
+                {`@${user.username}`}
+              </div>
+            </>
+          ) : (
+            <div style={{ display: 'flex', fontSize: '56px', fontWeight: 700, lineHeight: 1.1 }}>
+              {`@${user.username}`}
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: '24px' }}>

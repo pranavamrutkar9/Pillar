@@ -1,5 +1,9 @@
 import type { NextConfig } from "next";
 
+if (process.env.NODE_ENV === "production" && !process.env.NEXT_PUBLIC_SITE_URL?.trim()) {
+  throw new Error("NEXT_PUBLIC_SITE_URL environment variable is required in production builds.");
+}
+
 const nextConfig: NextConfig = {
   images: {
     remotePatterns: [

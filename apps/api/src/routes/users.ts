@@ -64,17 +64,27 @@ const DEFAULT_PRIVACY_SETTINGS = {
 
 const RENAME_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
+async function countRecentRenames(
+  db: Pick<typeof prisma, 'event'>,
+  userId: string
+): Promise<number> {
+  const windowStart = new Date(Date.now() - RENAME_WINDOW_MS);
+  return db.event.count({
+    where: {
+      actorId: userId,
+      eventType: 'user.handle_changed',
+      createdAt: { gte: windowStart },
+    },
+  });
+}
+
 function formatUserMe<
   T extends {
     username: string | null;
     usernameRedirects?: Array<{ previousUsername: string; createdAt: Date }>;
   },
->(user: T) {
+>(user: T, recentRenameCount: number) {
   const { usernameRedirects = [], ...rest } = user;
-  const windowCutoffMs = Date.now() - RENAME_WINDOW_MS;
-  const recentRenameCount = usernameRedirects.filter(
-    (r) => r.createdAt.getTime() >= windowCutoffMs
-  ).length;
 
   return {
     ...rest,
@@ -87,16 +97,19 @@ function formatUserMe<
 router.get('/me', requireAuth, asyncHandler(async (req, res) => {
   const userId = req.user!.id;
 
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: USER_ME_SELECT,
-  });
+  const [user, recentRenameCount] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: USER_ME_SELECT,
+    }),
+    countRecentRenames(prisma, userId),
+  ]);
 
   if (!user) {
     throw Object.assign(new Error('User not found'), { name: 'NotFoundError' });
   }
 
-  return successResponse(res, formatUserMe(user));
+  return successResponse(res, formatUserMe(user, recentRenameCount));
 }));
 
 router.patch('/me', requireAuth, asyncHandler(async (req, res) => {
@@ -108,11 +121,14 @@ router.patch('/me', requireAuth, asyncHandler(async (req, res) => {
   if (parsed.avatarUrl !== undefined) dataToUpdate.avatarUrl = parsed.avatarUrl;
 
   if (Object.keys(dataToUpdate).length === 0) {
-    const user = await prisma.user.findUniqueOrThrow({
-      where: { id: userId },
-      select: USER_ME_SELECT,
-    });
-    return successResponse(res, formatUserMe(user));
+    const [user, recentRenameCount] = await Promise.all([
+      prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: USER_ME_SELECT,
+      }),
+      countRecentRenames(prisma, userId),
+    ]);
+    return successResponse(res, formatUserMe(user, recentRenameCount));
   }
 
   const existing = await prisma.user.findUniqueOrThrow({
@@ -120,17 +136,20 @@ router.patch('/me', requireAuth, asyncHandler(async (req, res) => {
     select: { name: true, avatarUrl: true },
   });
 
-  const user = await prisma.user.update({
-    where: { id: userId },
-    data: dataToUpdate,
-    select: USER_ME_SELECT,
-  });
+  const [user, recentRenameCount] = await Promise.all([
+    prisma.user.update({
+      where: { id: userId },
+      data: dataToUpdate,
+      select: USER_ME_SELECT,
+    }),
+    countRecentRenames(prisma, userId),
+  ]);
 
   if (existing.name !== user.name || existing.avatarUrl !== user.avatarUrl) {
     void profileCacheService.invalidateHandles([user.username]).catch(noop);
   }
 
-  return successResponse(res, formatUserMe(user));
+  return successResponse(res, formatUserMe(user, recentRenameCount));
 }));
 
 router.post('/me/handle', requireAuth, asyncHandler(async (req, res) => {
@@ -177,18 +196,21 @@ router.post('/me/handle', requireAuth, asyncHandler(async (req, res) => {
   }
 
   try {
-    const updated = await prisma.user.update({
-      where: { id: userId },
-      data: { username: normalized },
-      select: USER_ME_SELECT,
-    });
+    const [updated, recentRenameCount] = await Promise.all([
+      prisma.user.update({
+        where: { id: userId },
+        data: { username: normalized },
+        select: USER_ME_SELECT,
+      }),
+      countRecentRenames(prisma, userId),
+    ]);
     void profileCacheService
     .invalidateHandles([
       updated.username,
       ...updated.usernameRedirects.map((r) => r.previousUsername),
     ])
     .catch(noop);
-    return successResponse(res, formatUserMe(updated));
+    return successResponse(res, formatUserMe(updated, recentRenameCount));
   } catch (err: any) {
     if (err?.code === 'P2002') {
       return errorResponse(res, 'Handle is already taken', 409);
@@ -203,10 +225,19 @@ router.patch('/me/handle', requireAuth, asyncHandler(async (req, res) => {
 
   try {
     const outcome = await prisma.$transaction(async (tx) => {
-      const currentUser = await tx.user.findUnique({
-        where: { id: userId },
-        select: { id: true, username: true },
-      });
+      const [currentUser, recentRenameCount] = await Promise.all([
+        tx.user.findUnique({
+          where: { id: userId },
+          select: {
+            id: true,
+            username: true,
+            usernameRedirects: {
+              select: { id: true, previousUsername: true },
+            },
+          },
+        }),
+        countRecentRenames(tx, userId),
+      ]);
 
       if (!currentUser) {
         throw Object.assign(new Error('User not found'), { name: 'NotFoundError' });
@@ -220,14 +251,7 @@ router.patch('/me/handle', requireAuth, asyncHandler(async (req, res) => {
         };
       }
 
-      const windowStart = new Date(Date.now() - RENAME_WINDOW_MS);
-      const ownRedirects = await tx.usernameRedirect.findMany({
-        where: { userId },
-        select: { id: true, previousUsername: true, createdAt: true },
-      });
-      const recentRenameCount = ownRedirects.filter(
-        (r) => r.createdAt >= windowStart
-      ).length;
+      const ownRedirects = currentUser.usernameRedirects;
 
       const plan = planRename(currentUser.username, username, ownRedirects, recentRenameCount);
       if (!plan.ok) {
@@ -247,6 +271,8 @@ router.patch('/me/handle', requireAuth, asyncHandler(async (req, res) => {
           ok: true as const,
           kind: 'noop' as const,
           oldHandle: currentUser.username,
+          recentRenameCount,
+          previousHandles: current.usernameRedirects.map((r) => r.previousUsername),
           user: current,
         };
       }
@@ -291,20 +317,39 @@ router.patch('/me/handle', requireAuth, asyncHandler(async (req, res) => {
         });
       }
 
+      if (plan.kind === 'rename') {
+        await tx.event.create({
+          data: {
+            eventType: 'user.handle_changed',
+            actorId: userId,
+            workspaceId: null,
+            projectId: null,
+            payload: {
+              from: currentUser.username,
+              to: plan.normalized,
+            },
+          },
+        });
+      }
+
       const updated = await tx.user.update({
         where: { id: userId },
         data: { username: plan.normalized },
         select: USER_ME_SELECT,
       });
 
+      const nextRecentRenameCount =
+        plan.kind === 'rename' ? recentRenameCount + 1 : recentRenameCount;
+
       return {
         ok: true as const,
         kind: plan.kind,
         oldHandle: currentUser.username,
+        recentRenameCount: nextRecentRenameCount,
         previousHandles: updated.usernameRedirects.map((r) => r.previousUsername),
         user: updated,
       };
-    }, { maxWait: 10000, timeout: 25000 });
+    }, { maxWait: 15000, timeout: 45000 });
 
     if (!outcome.ok) {
       return errorResponse(res, outcome.message, outcome.status);
@@ -320,7 +365,7 @@ router.patch('/me/handle', requireAuth, asyncHandler(async (req, res) => {
         .catch(noop);
     }
 
-    return successResponse(res, formatUserMe(outcome.user));
+    return successResponse(res, formatUserMe(outcome.user, outcome.recentRenameCount));
   } catch (err: any) {
     if (err?.code === 'P2002') {
       return errorResponse(res, 'Handle is already taken', 409);
@@ -346,11 +391,14 @@ router.patch('/me/profile-visibility', requireAuth, asyncHandler(async (req, res
     }
   }
 
-  const updated = await prisma.user.update({
-    where: { id: userId },
-    data: { isProfilePublic },
-    select: USER_ME_SELECT,
-  });
+  const [updated, recentRenameCount] = await Promise.all([
+    prisma.user.update({
+      where: { id: userId },
+      data: { isProfilePublic },
+      select: USER_ME_SELECT,
+    }),
+    countRecentRenames(prisma, userId),
+  ]);
 
   void profileCacheService
     .invalidateHandles([
@@ -359,7 +407,7 @@ router.patch('/me/profile-visibility', requireAuth, asyncHandler(async (req, res
     ])
     .catch(noop);
 
-  return successResponse(res, formatUserMe(updated));
+  return successResponse(res, formatUserMe(updated, recentRenameCount));
 }));
 
 router.get('/me/privacy', requireAuth, asyncHandler(async (req, res) => {

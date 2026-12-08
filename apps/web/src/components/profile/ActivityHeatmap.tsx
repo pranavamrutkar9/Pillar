@@ -188,15 +188,16 @@ export function ActivityHeatmap({
       </div>
 
       <div className="w-full min-w-0 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 flex flex-col gap-3">
-        <div className="w-full overflow-x-auto pb-1">
-          <svg
-            width={svgWidth}
-            height={svgHeight}
-            viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-            role="img"
-            aria-label={`Contribution activity heatmap ${periodLabel}`}
-            className="block max-w-none"
-          >
+        <div dir="rtl" className="w-full overflow-x-auto pb-1">
+          <div dir="ltr" className="inline-block">
+            <svg
+              width={svgWidth}
+              height={svgHeight}
+              viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+              role="img"
+              aria-label={`Contribution activity heatmap ${periodLabel}`}
+              className="block max-w-none"
+            >
             {monthLabels.map((m) => (
               <text
                 key={`${m.col}-${m.label}`}
@@ -233,7 +234,8 @@ export function ActivityHeatmap({
                 <title>{`${cell.count} contributions on ${cell.key}`}</title>
               </rect>
             ))}
-          </svg>
+            </svg>
+          </div>
         </div>
 
         <div className="flex items-center justify-end gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
