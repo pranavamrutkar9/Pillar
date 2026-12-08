@@ -3,12 +3,16 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "pnpm --parallel -r dev"
+    "dev": "pnpm --parallel -r dev",
+    "test:e2e:profiles": "playwright test e2e/tests/public-profiles.spec.ts"
   },
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
       "version": "^9.0.0"
     }
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
   }
 }
