@@ -72,4 +72,5 @@ import { initSocket } from './lib/socket.js'
 const httpServer = createServer(app)
 initSocket(httpServer)
 
-httpServer.listen(4000, () => console.log('API & Socket Server running on port 4000'))
+const port = Number(process.env.PORT) || 4000
+httpServer.listen(port, () => console.log(`API & Socket Server running on port ${port}`))

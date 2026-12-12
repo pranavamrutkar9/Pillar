@@ -12,7 +12,7 @@ const envSchema = z
     NEXTAUTH_SECRET: z.string().optional(),
     GITHUB_CLIENT_ID: z.string().optional(),
     INTERNAL_API_SECRET: z.preprocess(
-      (val) => (val === '' ? undefined : val),
+      (val) => (typeof val === 'string' ? (val.trim() === '' ? undefined : val.trim()) : val),
       z.string().min(1).optional()
     ),
     REDIS_URL: z.preprocess(
