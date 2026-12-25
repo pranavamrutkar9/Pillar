@@ -77,6 +77,7 @@ enum NotificationType {
   ISSUE_ASSIGNED
   COMMENT_MENTION
   STATUS_CHANGED
+  PROJECT_MILESTONE_SHIPPED
 }
 
 enum GithubCheckState {
@@ -140,6 +141,11 @@ enum ProjectShowcasePolicy {
   PUBLIC_ALLOWED
 }
 
+enum ProjectSlugKind {
+  ACTIVE
+  REDIRECT
+}
+
 model User {
   id              String   @id @default(cuid())
   email           String   @unique
@@ -152,31 +158,32 @@ model User {
   isProfilePublic Boolean  @default(false)
   createdAt       DateTime @default(now())
 
-  ownedWorkspaces        Workspace[]              @relation("WorkspaceOwner")
+  ownedWorkspaces        Workspace[]                @relation("WorkspaceOwner")
   workspaceMembers       WorkspaceMember[]
-  invitesSent            Invite[]                 @relation("InviteSender")
-  projectsCreated        Project[]                @relation("ProjectCreator")
+  invitesSent            Invite[]                   @relation("InviteSender")
+  projectsCreated        Project[]                  @relation("ProjectCreator")
   projectMembers         ProjectMember[]
-  issuesAssigned         Issue[]                  @relation("IssueAssignee")
-  issuesCreated          Issue[]                  @relation("IssueCreator")
-  issueActivities        IssueActivity[]          @relation("ActivityActor")
-  comments               Comment[]                @relation("CommentAuthor")
-  adrsAuthored           Adr[]                    @relation("AdrAuthor")
-  rfcsAuthored           Rfc[]                    @relation("RfcAuthor")
+  issuesAssigned         Issue[]                    @relation("IssueAssignee")
+  issuesCreated          Issue[]                    @relation("IssueCreator")
+  issueActivities        IssueActivity[]            @relation("ActivityActor")
+  comments               Comment[]                  @relation("CommentAuthor")
+  adrsAuthored           Adr[]                      @relation("AdrAuthor")
+  rfcsAuthored           Rfc[]                      @relation("RfcAuthor")
   rfcVotes               RfcVote[]
-  rfcSectionComments     RfcSectionComment[]      @relation("RfcSectionCommentAuthor")
-  events                 Event[]                  @relation("EventActor")
-  notifications          Notification[]           @relation("UserNotifications")
-  notificationsActed     Notification[]           @relation("NotificationActor")
+  rfcSectionComments     RfcSectionComment[]        @relation("RfcSectionCommentAuthor")
+  events                 Event[]                    @relation("EventActor")
+  notifications          Notification[]             @relation("UserNotifications")
+  notificationsActed     Notification[]             @relation("NotificationActor")
   projectShares          ProjectShare[]
   standups               Standup[]
   contributions          Contribution[]
   dailySummaries         DailyContributionSummary[]
   projectPrivacy         UserProjectPrivacy[]
   usernameRedirects      UsernameRedirect[]
-  modulesOwned           Module[]                 @relation("CurrentModuleOwner")
-  modulesOwnedHistory    ModuleOwnershipHistory[] @relation("ModuleNewOwner")
-  modulesPreviousHistory ModuleOwnershipHistory[] @relation("ModulePreviousOwner")
+  modulesOwned           Module[]                   @relation("CurrentModuleOwner")
+  modulesOwnedHistory    ModuleOwnershipHistory[]   @relation("ModuleNewOwner")
+  modulesPreviousHistory ModuleOwnershipHistory[]   @relation("ModulePreviousOwner")
+  projectFollows         ProjectFollow[]
 
   @@map("users")
 }
@@ -248,6 +255,14 @@ model Project {
   githubMergedStatusId String?
   nextIssueSequence    Int                   @default(1)
   showcasePolicy       ProjectShowcasePolicy @default(NONE)
+  showcaseSlug         String?               @unique
+  isShowcasePublic     Boolean               @default(false)
+  showcaseSummary      String?
+  liveDemoUrl          String?
+  showRepositoryLink   Boolean               @default(false)
+  showTeam             Boolean               @default(false)
+  showMilestones       Boolean               @default(false)
+  showRoadmap          Boolean               @default(false)
   techStack            String[]              @default([])
   createdBy            String
   createdAt            DateTime              @default(now())
@@ -269,9 +284,13 @@ model Project {
   contributions  Contribution[]
   dailySummaries DailyContributionSummary[]
   projectPrivacy UserProjectPrivacy[]
+  slugEntries    ProjectSlug[]
+  milestones     ProjectMilestone[]
+  followers      ProjectFollow[]
 
   @@unique([workspaceId, slug])
   @@index([workspaceId])
+  @@index([isShowcasePublic, showcasePolicy])
   @@map("projects")
 }
 
@@ -452,13 +471,15 @@ model Cycle {
   startsAt DateTime
   endsAt   DateTime
 
-  status CycleStatus @default(PLANNED)
+  status      CycleStatus @default(PLANNED)
+  completedAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  issues  Issue[]
+  project   Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  issues    Issue[]
+  milestone ProjectMilestone?
 
   @@index([projectId, startsAt])
   @@index([projectId, status])
@@ -666,10 +687,11 @@ model ProjectShare {
 }
 
 model Notification {
-  id      String           @id @default(cuid())
-  userId  String
-  actorId String?
-  type    NotificationType
+  id       String           @id @default(cuid())
+  userId   String
+  actorId  String?
+  type     NotificationType
+  sourceId String?
 
   title String
   body  String
@@ -681,6 +703,7 @@ model Notification {
   user  User  @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
   actor User? @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
 
+  @@unique([userId, type, sourceId])
   @@index([userId, createdAt])
   @@map("notifications")
 }
@@ -820,24 +843,24 @@ enum GenerationStatus {
 }
 
 model Standup {
-  id               String           @id @default(cuid())
-  workspaceId      String
-  userId           String
-  date             DateTime         @db.Date
-  
-  yesterday        Json          
-  today            Json
-  attention        Json
-  
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  date        DateTime @db.Date
+
+  yesterday Json
+  today     Json
+  attention Json
+
   status           StandupStatus    @default(DRAFT)
   generationStatus GenerationStatus @default(PENDING)
-  
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
-  postedAt         DateTime?
 
-  workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  postedAt  DateTime?
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, userId, date])
   @@map("standups")
@@ -937,4 +960,48 @@ model ModuleOwnershipHistory {
   @@index([moduleId, assignedAt])
   @@index([newOwnerId])
   @@map("module_ownership_history")
+}
+
+model ProjectSlug {
+  id        String          @id @default(cuid())
+  projectId String
+  slug      String          @unique
+  kind      ProjectSlugKind @default(ACTIVE)
+  createdAt DateTime        @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, kind])
+  @@map("project_slugs")
+}
+
+model ProjectMilestone {
+  id                 String   @id @default(cuid())
+  projectId          String
+  cycleId            String?  @unique
+  title              String
+  shippedIssuesCount Int
+  shippedAt          DateTime
+  isHidden           Boolean  @default(false)
+  createdAt          DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  cycle   Cycle?  @relation(fields: [cycleId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, isHidden, shippedAt])
+  @@map("project_milestones")
+}
+
+model ProjectFollow {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@map("project_follows")
 }
