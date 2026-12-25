@@ -41,7 +41,7 @@ describe('projectSlug rules and rename planning', () => {
       expect(RESERVED_PROJECT_SLUGS.has(dir)).toBe(true);
       expect(validateProjectSlug(dir).valid).toBe(false);
     }
-    for (const word of ['admin', 'api', 'new', 'explore', 'pillar', 'sitemap.xml']) {
+    for (const word of ['admin', 'api', 'new', 'explore', 'pillar', 'sitemap', 'sitemap.xml']) {
       expect(validateProjectSlug(word).valid).toBe(false);
     }
   });

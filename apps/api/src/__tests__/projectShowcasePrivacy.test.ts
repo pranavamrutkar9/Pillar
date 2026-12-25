@@ -210,6 +210,25 @@ describe('buildPublicShowcase privacy & DTO guarantees', () => {
     );
   });
 
+  it('defensively strips non-https liveDemoUrl values at read time', () => {
+    for (const unsafeUrl of [
+      'http://insecure.example.com',
+      'javascript:alert(1)',
+      'ftp://files.example.com',
+      '   https://leading-space.example.com',
+      '',
+    ]) {
+      const dto = buildPublicShowcase(makeBaseData({ liveDemoUrl: unsafeUrl }));
+      expect(dto).not.toBeNull();
+      expect(dto!.overview.liveDemoUrl).toBeNull();
+    }
+
+    const safeDto = buildPublicShowcase(
+      makeBaseData({ liveDemoUrl: 'https://demo.pillar.dev/live' })
+    );
+    expect(safeDto!.overview.liveDemoUrl).toBe('https://demo.pillar.dev/live');
+  });
+
   it('omits overview.summary when showcaseSummary is empty/whitespace/null', () => {
     for (const emptySummary of [null, '', '   ']) {
       const dto = buildPublicShowcase(makeBaseData({ showcaseSummary: emptySummary }));

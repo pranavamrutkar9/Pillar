@@ -59,6 +59,7 @@ export const RESERVED_PROJECT_SLUGS = new Set<string>([
   'pillar',
   'opengraph-image',
   'robots.txt',
+  'sitemap',
   'sitemap.xml',
   '_next',
 ]);

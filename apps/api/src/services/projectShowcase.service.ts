@@ -306,12 +306,17 @@ export function buildPublicShowcase(data: ShowcaseData): PublicProjectShowcaseDt
       ? `https://github.com/${data.repo.fullName}`
       : null;
 
+  const liveDemoUrl =
+    typeof project.liveDemoUrl === 'string' && project.liveDemoUrl.startsWith('https://')
+      ? project.liveDemoUrl
+      : null;
+
   const overview: PublicShowcaseOverview = {
     name: project.name,
     slug: project.showcaseSlug,
     ...(trimmedSummary ? { summary: trimmedSummary } : {}),
     status: project.status,
-    liveDemoUrl: project.liveDemoUrl ?? null,
+    liveDemoUrl,
     repositoryUrl,
   };
 

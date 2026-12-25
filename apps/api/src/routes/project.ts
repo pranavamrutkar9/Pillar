@@ -1,6 +1,7 @@
 import { ProjectShowcasePolicy, ProjectSlugKind } from '@prisma/client';
 import { Router } from 'express';
 import { prisma } from '../db/client.js';
+import { lockProjectRow } from '../lib/dbLocks.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { requireProjectViewer, requireProjectAdmin } from '../middleware/projectAuth.js';
 import { projectService } from '../services/project.service.js';
@@ -153,6 +154,8 @@ router.patch('/:projectId/showcase-settings', requireAuth, requireProjectAdmin, 
 
   try {
     outcome = await prisma.$transaction(async (tx) => {
+      await lockProjectRow(tx, projectId);
+
       const existing = await tx.project.findUnique({
         where: { id: projectId },
         select: {
@@ -287,25 +290,27 @@ router.patch('/:projectId/showcase-settings', requireAuth, requireProjectAdmin, 
   const publishedNow = !wasPublic && project.isShowcasePublic;
   const unpublishedNow = wasPublic && !project.isShowcasePublic;
 
-  if (publishedNow) {
-    await eventService.emit(
-      'project.showcase_published',
-      { projectId, showcaseSlug: project.showcaseSlug },
-      { workspaceId, projectId, actorId }
-    );
-  } else if (unpublishedNow) {
-    await eventService.emit(
-      'project.showcase_unpublished',
-      { projectId, showcaseSlug: project.showcaseSlug },
-      { workspaceId, projectId, actorId }
-    );
+  let cachePurged = true;
+  if (unpublishedNow || project.isShowcasePublic || publishedNow) {
+    cachePurged = await showcaseCacheService.invalidateProjectShowcases([projectId]);
   }
 
-  let cachePurged = true;
-  if (unpublishedNow) {
-    cachePurged = await showcaseCacheService.invalidateProjectShowcases([projectId]);
-  } else if (project.isShowcasePublic || publishedNow) {
-    cachePurged = await showcaseCacheService.invalidateProjectShowcases([projectId]);
+  try {
+    if (publishedNow) {
+      await eventService.emit(
+        'project.showcase_published',
+        { projectId, showcaseSlug: project.showcaseSlug },
+        { workspaceId, projectId, actorId }
+      );
+    } else if (unpublishedNow) {
+      await eventService.emit(
+        'project.showcase_unpublished',
+        { projectId, showcaseSlug: project.showcaseSlug },
+        { workspaceId, projectId, actorId }
+      );
+    }
+  } catch (err) {
+    console.error('[project] Failed to emit showcase visibility event:', err);
   }
 
   return successResponse(res, { ...project, cachePurged });
@@ -328,6 +333,8 @@ router.patch('/:projectId/showcase-slug', requireAuth, requireProjectAdmin, asyn
 
   try {
     outcome = await prisma.$transaction(async (tx) => {
+      await lockProjectRow(tx, projectId);
+
       const [existing, ownRedirects, recentRenameCount] = await Promise.all([
         tx.project.findUnique({
           where: { id: projectId },

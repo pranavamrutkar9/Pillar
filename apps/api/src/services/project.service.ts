@@ -2,6 +2,7 @@ import { ProfileProjectVisibility, ProjectShowcasePolicy } from "@prisma/client"
 import { prisma } from "../db/client.js";
 import { CreateProjectInput } from "../validators/project.schema.js";
 import { eventService } from "./event.service.js";
+import { lockProjectRow } from "../lib/dbLocks.js";
 import { profileCacheService } from "./profileCache.service.js";
 import { showcaseCacheService } from "./showcaseCache.service.js";
 
@@ -204,6 +205,8 @@ export const projectService = {
     showcasePolicy: ProjectShowcasePolicy
   ) {
     const result = await prisma.$transaction(async (tx) => {
+      await lockProjectRow(tx, projectId);
+
       const existing = await tx.project.findUnique({
         where: { id: projectId },
         select: { id: true, workspaceId: true, showcasePolicy: true },

@@ -1,4 +1,6 @@
+import { prisma } from "../db/client.js";
 import { emit as publishToQueue } from "../events/eventBus.js";
+import { showcaseCacheService } from "./showcaseCache.service.js";
 
 async function publishOrThrow(eventType: string, payload: any): Promise<void> {
   const published = await publishToQueue(eventType, payload);
@@ -95,6 +97,62 @@ export const githubService = {
           ownerId: payload.installation.account.id.toString(),
           repositories: payload.repositories
         });
+      }
+    } else if (event === "repository") {
+      const repoId = payload.repository?.id?.toString();
+      if (!repoId) return;
+
+      const updateData: {
+        visibility?: string;
+        fullName?: string;
+        name?: string;
+        owner?: string;
+      } = {};
+
+      if (action === "publicized") {
+        updateData.visibility = "public";
+      } else if (action === "privatized") {
+        updateData.visibility = "private";
+      } else if (action === "renamed") {
+        if (typeof payload.repository?.full_name === "string" && payload.repository.full_name.length > 0) {
+          updateData.fullName = payload.repository.full_name;
+          const [derivedOwner] = payload.repository.full_name.split("/");
+          if (derivedOwner) {
+            updateData.owner = derivedOwner;
+          }
+        }
+        if (typeof payload.repository?.name === "string" && payload.repository.name.length > 0) {
+          updateData.name = payload.repository.name;
+        }
+        if (typeof payload.repository?.owner?.login === "string" && payload.repository.owner.login.length > 0) {
+          updateData.owner = payload.repository.owner.login;
+        }
+      } else {
+        return;
+      }
+
+      if (Object.keys(updateData).length === 0) return;
+
+      const existingRepo = await prisma.githubRepository.findUnique({
+        where: { githubRepoId: repoId },
+        select: { id: true },
+      });
+      if (!existingRepo) return;
+
+      await prisma.githubRepository.update({
+        where: { id: existingRepo.id },
+        data: updateData,
+      });
+
+      const linkedProjects = await prisma.project.findMany({
+        where: { githubRepositoryId: existingRepo.id },
+        select: { id: true },
+      });
+
+      if (linkedProjects.length > 0) {
+        await showcaseCacheService.invalidateProjectShowcases(
+          linkedProjects.map((p) => p.id)
+        );
       }
     }
   }
