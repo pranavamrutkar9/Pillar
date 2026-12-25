@@ -21,6 +21,7 @@ import {
   upsertProjectPrivacySchema,
 } from '../validators/profile.schema.js';
 import { profileCacheService } from '../services/profileCache.service.js';
+import { showcaseCacheService } from '../services/showcaseCache.service.js';
 
 const router = Router();
 const noop = () => {};
@@ -147,6 +148,7 @@ router.patch('/me', requireAuth, asyncHandler(async (req, res) => {
 
   if (existing.name !== user.name || existing.avatarUrl !== user.avatarUrl) {
     void profileCacheService.invalidateHandles([user.username]).catch(noop);
+    void showcaseCacheService.invalidateUserProjectShowcases(userId).catch(noop);
   }
 
   return successResponse(res, formatUserMe(user, recentRenameCount));
@@ -210,6 +212,7 @@ router.post('/me/handle', requireAuth, asyncHandler(async (req, res) => {
       ...updated.usernameRedirects.map((r) => r.previousUsername),
     ])
     .catch(noop);
+    void showcaseCacheService.invalidateUserProjectShowcases(userId).catch(noop);
     return successResponse(res, formatUserMe(updated, recentRenameCount));
   } catch (err: any) {
     if (err?.code === 'P2002') {
@@ -363,6 +366,7 @@ router.patch('/me/handle', requireAuth, asyncHandler(async (req, res) => {
           ...outcome.previousHandles,
         ])
         .catch(noop);
+      void showcaseCacheService.invalidateUserProjectShowcases(userId).catch(noop);
     }
 
     return successResponse(res, formatUserMe(outcome.user, outcome.recentRenameCount));
@@ -406,6 +410,12 @@ router.patch('/me/profile-visibility', requireAuth, asyncHandler(async (req, res
       ...updated.usernameRedirects.map((r) => r.previousUsername),
     ])
     .catch(noop);
+
+  if (!isProfilePublic) {
+    await showcaseCacheService.invalidateUserProjectShowcases(userId);
+  } else {
+    void showcaseCacheService.invalidateUserProjectShowcases(userId).catch(noop);
+  }
 
   return successResponse(res, formatUserMe(updated, recentRenameCount));
 }));
@@ -533,6 +543,11 @@ router.put('/me/privacy/:projectId', requireAuth, asyncHandler(async (req, res) 
   });
 
   void profileCacheService.invalidateUsers([userId]).catch(noop);
+  if (body.visibility !== ProfileProjectVisibility.PUBLIC || !body.showRole) {
+    await showcaseCacheService.invalidateProjectShowcases([projectId]);
+  } else {
+    void showcaseCacheService.invalidateProjectShowcases([projectId]).catch(noop);
+  }
 
   return successResponse(res, upserted);
 }));

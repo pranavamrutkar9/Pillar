@@ -19,6 +19,7 @@ import notificationsRouter from './routes/notifications.js'
 import healthRouter from './routes/health.js'
 import usersRouter from './routes/users.js'
 import profilesRouter from './routes/profiles.js'
+import showcaseRouter from './routes/showcase.js'
 import { githubRouter } from './routes/github.js'
 import { errorHandler } from './middleware/errorHandler.js'
 
@@ -37,6 +38,7 @@ app.use('/api', healthRouter)
 app.use('/api/auth', authRouter)
 app.use('/api/users', usersRouter)
 app.use('/api/profiles', profilesRouter)
+app.use('/api/showcase', showcaseRouter)
 app.use('/api/workspaces', workspacesRouter)
 app.use('/api/workspaces/:workspaceId/projects', projectsRouter)
 app.use('/api/projects', projectSingularRouter)

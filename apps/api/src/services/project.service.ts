@@ -3,6 +3,7 @@ import { prisma } from "../db/client.js";
 import { CreateProjectInput } from "../validators/project.schema.js";
 import { eventService } from "./event.service.js";
 import { profileCacheService } from "./profileCache.service.js";
+import { showcaseCacheService } from "./showcaseCache.service.js";
 
 const noop = () => {};
 
@@ -214,13 +215,19 @@ export const projectService = {
 
       const updatedProject = await tx.project.update({
         where: { id: projectId },
-        data: { showcasePolicy },
+        data: {
+          showcasePolicy,
+          ...(showcasePolicy !== ProjectShowcasePolicy.PUBLIC_ALLOWED
+            ? { isShowcasePublic: false }
+            : {}),
+        },
         select: {
           id: true,
           workspaceId: true,
           name: true,
           slug: true,
           showcasePolicy: true,
+          isShowcasePublic: true,
         },
       });
 
@@ -264,8 +271,9 @@ export const projectService = {
     );
 
     void profileCacheService.invalidateProjectMembers(projectId).catch(noop);
+    const cachePurged = await showcaseCacheService.invalidateProjectShowcases([projectId]);
 
-    return result.project;
+    return { ...result.project, cachePurged };
   },
 
   async updateTechStack(projectId: string, techStack: string[]) {
@@ -280,6 +288,7 @@ export const projectService = {
     });
 
     void profileCacheService.invalidateProjectMembers(projectId).catch(noop);
+    void showcaseCacheService.invalidateProjectShowcases([projectId]).catch(noop);
 
     return updated;
   }
