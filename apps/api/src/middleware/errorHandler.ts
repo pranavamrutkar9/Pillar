@@ -20,6 +20,10 @@ export const errorHandler = (
     return errorResponse(res, 'A record with that value already exists', 409);
   }
   
+  if (err.name === 'BadRequestError') {
+    return errorResponse(res, err.message || 'Bad request', 400);
+  }
+
   if (err.name === 'NotFoundError') {
     return errorResponse(res, err.message || 'Resource not found', 404);
   }

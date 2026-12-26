@@ -1,4 +1,5 @@
 import { prisma } from "../db/client.js";
+import { assertCycleAssignable } from "../lib/cycleGuard.js";
 import { CreateIssueInput, UpdateIssueInput } from "../validators/issue.schema.js";
 import { activityService } from "./activity.service.js";
 import { eventService } from "./event.service.js";
@@ -7,8 +8,7 @@ export const issueService = {
   async createIssue(projectId: string, creatorId: string, data: CreateIssueInput) {
     const issue = await prisma.$transaction(async (tx) => {
       if (data.cycleId) {
-        const cycle = await tx.cycle.findUnique({ where: { id: data.cycleId } });
-        if (!cycle || cycle.projectId !== projectId) throw new Error("Invalid cycle or cross-project assignment not allowed");
+        await assertCycleAssignable(tx, data.cycleId, projectId);
       }
       if (data.moduleId) {
         const module = await tx.module.findUnique({ where: { id: data.moduleId } });
@@ -54,7 +54,7 @@ export const issueService = {
       });
 
       return newIssue;
-    });
+    }, { maxWait: 15000, timeout: 45000 });
 
     // Emit event outside transaction
     await eventService.emit('issue.created', { issue }, { projectId, actorId: creatorId });
@@ -77,8 +77,7 @@ export const issueService = {
       const projectId = oldIssue.projectId;
 
       if (data.cycleId !== undefined && data.cycleId !== null) {
-        const cycle = await tx.cycle.findUnique({ where: { id: data.cycleId } });
-        if (!cycle || cycle.projectId !== projectId) throw new Error("Invalid cycle or cross-project assignment not allowed");
+        await assertCycleAssignable(tx, data.cycleId, projectId);
       }
       if (data.moduleId !== undefined && data.moduleId !== null) {
         const module = await tx.module.findUnique({ where: { id: data.moduleId } });
@@ -138,7 +137,7 @@ export const issueService = {
       }
 
       return { oldIssue, newIssue, changedKeys, activityId };
-    });
+    }, { maxWait: 15000, timeout: 45000 });
 
     if (result.changedKeys.length > 0) {
       const changedValues: any = {};

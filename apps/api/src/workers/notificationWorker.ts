@@ -1,7 +1,12 @@
 import { Worker, Queue } from 'bullmq';
+import { NotificationType, Prisma, ProjectShowcasePolicy } from '@prisma/client';
 import { redis } from '../lib/redis.js';
 import { DEFAULT_WORKER_OPTIONS } from '../lib/workerOptions.js';
 import { notificationService } from '../services/notification.service.js';
+import {
+  buildMilestoneNotificationMetadata,
+  shouldNotifyShowcaseFollowers,
+} from '../services/cycle.service.js';
 import { prisma } from '../db/client.js';
 import { Emitter } from '@socket.io/redis-emitter';
 
@@ -84,6 +89,128 @@ export const notificationWorker = new Worker('pillar-notification', async (job) 
             text: `You have been assigned to ${issue.title}.`,
           });
        }
+    }
+
+    if (eventType === 'milestone.shipped') {
+      if (
+        payload.notifyFollowers &&
+        payload.showcaseSlug &&
+        payload.title !== undefined &&
+        Array.isArray(payload.recipientIds) &&
+        payload.recipientIds.length > 0
+      ) {
+        const count = Number(payload.shippedIssuesCount ?? 0);
+        const metadata = buildMilestoneNotificationMetadata({
+          showcaseSlug: payload.showcaseSlug,
+          title: payload.title,
+          shippedIssuesCount: count,
+        });
+        const notifPayload = {
+          type: NotificationType.PROJECT_MILESTONE_SHIPPED,
+          title: `${payload.title} shipped`,
+          body: `${payload.title} shipped (${count} ${count === 1 ? 'issue' : 'issues'})`,
+          metadata,
+        };
+        for (const userId of payload.recipientIds) {
+          io.to(`user:${userId}`).emit('notification.created', notifPayload);
+        }
+      }
+    }
+
+    if (eventType === 'milestone.fanout_notifications' && payload.milestoneId) {
+      const milestone = await prisma.projectMilestone.findUnique({
+        where: { id: payload.milestoneId },
+        select: {
+          id: true,
+          projectId: true,
+          title: true,
+          shippedIssuesCount: true,
+          shippedAt: true,
+          project: {
+            select: {
+              showcasePolicy: true,
+              isShowcasePublic: true,
+              showcaseSlug: true,
+              showMilestones: true,
+            },
+          },
+        },
+      });
+
+      if (!milestone || !shouldNotifyShowcaseFollowers(milestone.project) || !milestone.project.showcaseSlug) {
+        return;
+      }
+
+      const actorId = typeof payload.actorId === 'string' ? payload.actorId : undefined;
+      const sourceId = `milestone:${milestone.id}`;
+      const metadata = buildMilestoneNotificationMetadata({
+        showcaseSlug: milestone.project.showcaseSlug,
+        title: milestone.title,
+        shippedIssuesCount: milestone.shippedIssuesCount,
+      });
+      const title = `${milestone.title} shipped`;
+      const body = `${milestone.title} shipped (${milestone.shippedIssuesCount} ${
+        milestone.shippedIssuesCount === 1 ? 'issue' : 'issues'
+      })`;
+
+      const BATCH_SIZE = 1000;
+      let cursorUserId: string | undefined;
+
+      while (true) {
+        const batch = await prisma.projectFollow.findMany({
+          where: {
+            projectId: milestone.projectId,
+            createdAt: { lte: milestone.shippedAt },
+            ...(actorId ? { userId: { not: actorId } } : {}),
+            ...(cursorUserId ? { userId: { gt: cursorUserId } } : {}),
+          },
+          orderBy: { userId: 'asc' },
+          take: BATCH_SIZE,
+          select: { userId: true },
+        });
+
+        if (batch.length === 0) break;
+
+        const batchUserIds = batch.map((f) => f.userId);
+        cursorUserId = batchUserIds[batchUserIds.length - 1];
+
+        const existingRows = await prisma.notification.findMany({
+          where: {
+            type: NotificationType.PROJECT_MILESTONE_SHIPPED,
+            sourceId,
+            userId: { in: batchUserIds },
+          },
+          select: { userId: true },
+        });
+        const alreadyNotified = new Set(existingRows.map((r) => r.userId));
+        const missingUserIds = batchUserIds.filter((uid) => !alreadyNotified.has(uid));
+
+        if (missingUserIds.length > 0) {
+          await prisma.notification.createMany({
+            data: missingUserIds.map((userId) => ({
+              userId,
+              actorId: null,
+              type: NotificationType.PROJECT_MILESTONE_SHIPPED,
+              sourceId,
+              title,
+              body,
+              metadata: metadata as Prisma.InputJsonValue,
+            })),
+            skipDuplicates: true,
+          });
+
+          for (const userId of missingUserIds) {
+            io.to(`user:${userId}`).emit('notification.created', {
+              type: NotificationType.PROJECT_MILESTONE_SHIPPED,
+              title,
+              body,
+              metadata,
+            });
+          }
+        }
+
+        if (batch.length < BATCH_SIZE) break;
+      }
     }
   } catch (error) {
     console.error(`[NotificationWorker] Failed to process ${eventType}:`, error);
