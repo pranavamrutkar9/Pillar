@@ -43,12 +43,21 @@ export function buildMilestoneNotificationMetadata(params: {
 
 function isRetryableTxError(err: unknown): boolean {
   if (typeof err !== "object" || err === null) return false;
-  const record = err as { code?: unknown; meta?: { code?: unknown } };
-  return (
+  const record = err as { code?: unknown; message?: unknown; meta?: { code?: unknown } };
+  if (
     record.code === "P2034" ||
+    record.code === "40P01" ||
+    record.code === "40001" ||
     record.meta?.code === "40P01" ||
     record.meta?.code === "40001"
-  );
+  ) {
+    return true;
+  }
+  if (typeof record.message === "string") {
+    const msg = record.message.toLowerCase();
+    return msg.includes("40p01") || msg.includes("deadlock detected");
+  }
+  return false;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -158,7 +167,7 @@ export const cycleService = {
           },
         },
       });
-    }, { maxWait: 15000, timeout: 45000 });
+    }, { maxWait: 10000, timeout: 20000 });
 
     await eventService.emit("cycle.created", { cycle: createdCycle }, { projectId, actorId });
 
@@ -300,9 +309,21 @@ export const cycleService = {
               const milestone = await tx.projectMilestone.findUnique({
                 where: { cycleId },
               });
+              const cycleOnly = {
+                id: existing.id,
+                projectId: existing.projectId,
+                name: existing.name,
+                description: existing.description,
+                startsAt: existing.startsAt,
+                endsAt: existing.endsAt,
+                status: existing.status,
+                completedAt: existing.completedAt,
+                createdAt: existing.createdAt,
+                updatedAt: existing.updatedAt,
+              };
               return {
                 alreadyCompleted: true as const,
-                cycle: existing,
+                cycle: cycleOnly,
                 milestone: milestone ?? null,
               };
             }
@@ -540,7 +561,7 @@ export const cycleService = {
               postCommitEvents,
             };
           },
-          { maxWait: 15000, timeout: 45000 }
+          { maxWait: 10000, timeout: 20000 }
         );
         break;
       } catch (err) {

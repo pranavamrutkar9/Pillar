@@ -213,6 +213,13 @@ describe('cycleService.completeCycle behavior', () => {
     expect(res.alreadyCompleted).toBe(true);
     expect(res.milestone).toBeNull();
     expect(res.cycle.id).toBe('cyc_old');
+    expect(res).not.toHaveProperty('workspaceId');
+    expect(res).not.toHaveProperty('showcasePolicy');
+    expect(res.cycle).not.toHaveProperty('workspaceId');
+    expect(res.cycle).not.toHaveProperty('showcasePolicy');
+    expect(res.cycle).not.toHaveProperty('isShowcasePublic');
+    expect(res.cycle).not.toHaveProperty('showcaseSlug');
+    expect(res.cycle).not.toHaveProperty('showMilestones');
     expect(mocks.mockTx.projectMilestone.create).not.toHaveBeenCalled();
     expect(mocks.eventCreateManyCalls).toHaveLength(0);
     expect(mocks.notificationCreateManyCalls).toHaveLength(0);

@@ -54,7 +54,7 @@ export const issueService = {
       });
 
       return newIssue;
-    }, { maxWait: 15000, timeout: 45000 });
+    }, { maxWait: 10000, timeout: 20000 });
 
     // Emit event outside transaction
     await eventService.emit('issue.created', { issue }, { projectId, actorId: creatorId });
@@ -137,7 +137,7 @@ export const issueService = {
       }
 
       return { oldIssue, newIssue, changedKeys, activityId };
-    }, { maxWait: 15000, timeout: 45000 });
+    }, { maxWait: 10000, timeout: 20000 });
 
     if (result.changedKeys.length > 0) {
       const changedValues: any = {};
