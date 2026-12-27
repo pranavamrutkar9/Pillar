@@ -482,6 +482,24 @@ router.patch('/:projectId/showcase-slug', requireAuth, requireProjectAdmin, asyn
   });
 }));
 
+router.get('/:projectId/milestones', requireAuth, requireProjectAdmin, asyncHandler(async (req, res) => {
+  const projectId = req.params.projectId as string;
+
+  const milestones = await prisma.projectMilestone.findMany({
+    where: { projectId },
+    orderBy: [{ shippedAt: 'desc' }, { createdAt: 'desc' }],
+    select: {
+      id: true,
+      title: true,
+      shippedAt: true,
+      shippedIssuesCount: true,
+      isHidden: true,
+    },
+  });
+
+  return successResponse(res, milestones);
+}));
+
 router.patch('/:projectId/milestones/:milestoneId', requireAuth, requireProjectAdmin, asyncHandler(async (req, res) => {
   const projectId = req.params.projectId as string;
   const milestoneId = req.params.milestoneId as string;

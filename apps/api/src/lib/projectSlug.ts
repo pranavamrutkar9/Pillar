@@ -3,6 +3,7 @@ const CUID_REGEX = /^c[a-z0-9]{24}$/;
 
 export const MAX_SLUG_RENAMES_PER_WINDOW = 2;
 
+// Keep in sync with apps/web/src/lib/projectSlug.ts (enforced by projectSlug.test.ts).
 export const RESERVED_PROJECT_SLUGS = new Set<string>([
   // Subdirectories and internal route segments under apps/web/src/app/projects/[projectId]/
   'adrs',

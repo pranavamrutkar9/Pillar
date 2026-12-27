@@ -1,10 +1,10 @@
-import { getCyclesAction } from "../../../../actions/cycleActions";
-import { getProjectByIdAction } from "../../../../actions/projectActions";
-import { getIssuesAction } from "../../../../actions/issueActions";
+import { getCyclesAction } from "../../../../../actions/cycleActions";
+import { getProjectByIdAction } from "../../../../../actions/projectActions";
+import { getIssuesAction } from "../../../../../actions/issueActions";
 import { notFound } from "next/navigation";
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "../../../../lib/auth";
-import ClientCyclesPage from "../../../../components/ClientCyclesPage";
+import { authOptions } from "../../../../../lib/auth";
+import ClientCyclesPage from "../../../../../components/ClientCyclesPage";
 
 export default async function CyclesPage(props: { params: Promise<{ projectId: string }>, searchParams: Promise<{ viewerToken?: string }> }) {
   const { projectId } = await props.params;

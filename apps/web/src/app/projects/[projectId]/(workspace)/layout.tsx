@@ -1,16 +1,16 @@
 import { ReactNode } from "react";
 import Link from "next/link";
-import { getProjectByIdAction } from "../../../actions/projectActions";
+import { getProjectByIdAction } from "../../../../actions/projectActions";
 import { notFound } from "next/navigation";
 import { cookies } from "next/headers";
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "../../../lib/auth";
-import PillarLogo from "../../../components/PillarLogo";
-import NotificationCenter from "../../../components/NotificationCenter";
-import GlobalSearch from "../../../components/Search/GlobalSearch";
-import ProjectNav from "../../../components/ProjectNav";
-import { ThemeToggle } from "../../../components/ThemeToggle";
-import { UserMenu } from "../../../components/UserMenu";
+import { authOptions } from "../../../../lib/auth";
+import PillarLogo from "../../../../components/PillarLogo";
+import NotificationCenter from "../../../../components/NotificationCenter";
+import GlobalSearch from "../../../../components/Search/GlobalSearch";
+import ProjectNav from "../../../../components/ProjectNav";
+import { ThemeToggle } from "../../../../components/ThemeToggle";
+import { UserMenu } from "../../../../components/UserMenu";
 
 export default async function ProjectLayout(props: { params: Promise<{ projectId: string }>, children: ReactNode }) {
   const { projectId } = await props.params;

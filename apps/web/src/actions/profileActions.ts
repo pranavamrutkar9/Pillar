@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { cookies } from "next/headers";
 import type {
   ProjectPrivacyRecord,
@@ -8,6 +8,7 @@ import type {
   ProjectShowcasePolicy,
   UserMeRecord,
 } from "../lib/profilePrivacy";
+import { isValidProjectSlugFormat, normalizeProjectSlug } from "../lib/projectSlug";
 
 export type ActionResult<T> =
   | { success: true; data: T }
@@ -183,8 +184,16 @@ export async function savePrivacy(
 export async function setShowcasePolicy(
   workspaceId: string,
   projectId: string,
-  showcasePolicy: ProjectShowcasePolicy
-): Promise<ActionResult<{ id: string; showcasePolicy: ProjectShowcasePolicy }>> {
+  showcasePolicy: ProjectShowcasePolicy,
+  affectedSlugs: Array<string | null | undefined> = []
+): Promise<
+  ActionResult<{
+    id: string;
+    showcasePolicy: ProjectShowcasePolicy;
+    isShowcasePublic?: boolean;
+    cachePurged?: boolean;
+  }>
+> {
   try {
     const res = await fetch(
       `${getApiUrl()}/api/workspaces/${workspaceId}/projects/${projectId}/showcase-policy`,
@@ -197,8 +206,18 @@ export async function setShowcasePolicy(
     const result = await parseApiResponse<{
       id: string;
       showcasePolicy: ProjectShowcasePolicy;
+      isShowcasePublic?: boolean;
+      cachePurged?: boolean;
     }>(res, "Failed to update showcase policy");
     if (result.success) {
+      for (const raw of affectedSlugs) {
+        if (typeof raw !== "string") continue;
+        const normalized = normalizeProjectSlug(raw);
+        if (isValidProjectSlugFormat(normalized)) {
+          revalidateTag(`showcase:${normalized}`, { expire: 0 });
+          revalidatePath(`/projects/${normalized}`);
+        }
+      }
       revalidatePath(`/projects/${projectId}/settings`);
       revalidatePath("/settings/profile");
     }
@@ -210,7 +229,8 @@ export async function setShowcasePolicy(
 
 export async function setTechStack(
   projectId: string,
-  techStack: string[]
+  techStack: string[],
+  affectedSlugs: Array<string | null | undefined> = []
 ): Promise<ActionResult<{ id: string; techStack: string[] }>> {
   try {
     const res = await fetch(`${getApiUrl()}/api/projects/${projectId}/tech-stack`, {
@@ -223,6 +243,14 @@ export async function setTechStack(
       "Failed to update tech stack"
     );
     if (result.success) {
+      for (const raw of affectedSlugs) {
+        if (typeof raw !== "string") continue;
+        const normalized = normalizeProjectSlug(raw);
+        if (isValidProjectSlugFormat(normalized)) {
+          revalidateTag(`showcase:${normalized}`, { expire: 0 });
+          revalidatePath(`/projects/${normalized}`);
+        }
+      }
       revalidatePath(`/projects/${projectId}/settings`);
     }
     return result;

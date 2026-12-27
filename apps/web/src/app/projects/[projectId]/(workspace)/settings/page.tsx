@@ -1,10 +1,10 @@
 import { notFound } from "next/navigation";
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "../../../../lib/auth";
-import { getProjectByIdAction } from "../../../../actions/projectActions";
-import { getProjectSharesAction } from "../../../../actions/shareActions";
-import { getProjectPullRequestsAction } from "../../../../actions/githubActions";
-import ProjectSettings from "../../../../components/ProjectSettings";
+import { authOptions } from "../../../../../lib/auth";
+import { getProjectByIdAction } from "../../../../../actions/projectActions";
+import { getProjectSharesAction } from "../../../../../actions/shareActions";
+import { getProjectPullRequestsAction } from "../../../../../actions/githubActions";
+import ProjectSettings from "../../../../../components/ProjectSettings";
 import {
   normalizeSettingsTab,
   resolveSettingsPermissions,
@@ -12,7 +12,7 @@ import {
   SettingsPullRequestRecord,
   SettingsRouteFeedback,
   SettingsShareRecord,
-} from "../../../../components/settings/SettingsShared";
+} from "../../../../../components/settings/SettingsShared";
 
 export const metadata = {
   title: "Settings | Pillar",

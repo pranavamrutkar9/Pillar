@@ -90,7 +90,9 @@ export default function NotificationCenter({ sessionToken }: { sessionToken?: st
 
     setIsOpen(false);
 
-    if (n.metadata?.projectId && n.metadata?.issueId) {
+    if (n.type === 'PROJECT_MILESTONE_SHIPPED' && n.metadata?.showcaseSlug) {
+      router.push(`/projects/${encodeURIComponent(n.metadata.showcaseSlug)}`);
+    } else if (n.metadata?.projectId && n.metadata?.issueId) {
       router.push(`/projects/${n.metadata.projectId}/issues?issueId=${n.metadata.issueId}`);
     } else if (n.metadata?.projectId) {
       router.push(`/projects/${n.metadata.projectId}/issues`);

@@ -1,16 +1,16 @@
-import { getAdrSafeAction, getAdrsSafeAction } from "../../../../../actions/adrActions";
-import { getProjectByIdAction } from "../../../../../actions/projectActions";
+import { getAdrSafeAction, getAdrsSafeAction } from "../../../../../../actions/adrActions";
+import { getProjectByIdAction } from "../../../../../../actions/projectActions";
 import { notFound } from "next/navigation";
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "../../../../../lib/auth";
-import ClientAdrDetail from "../../../../../components/ClientAdrDetail";
+import { authOptions } from "../../../../../../lib/auth";
+import ClientAdrDetail from "../../../../../../components/ClientAdrDetail";
 import {
   AdrDetailRecord,
   AdrProjectContext,
   AdrRouteFeedback,
   AdrSummary,
   canUserManageAdrs,
-} from "../../../../../components/AdrShared";
+} from "../../../../../../components/AdrShared";
 
 export const metadata = {
   title: "Architecture Decision Record | Pillar",

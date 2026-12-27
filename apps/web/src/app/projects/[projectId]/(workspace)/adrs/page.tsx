@@ -1,15 +1,15 @@
-import { getAdrsSafeAction } from "../../../../actions/adrActions";
-import { getProjectByIdAction } from "../../../../actions/projectActions";
+import { getAdrsSafeAction } from "../../../../../actions/adrActions";
+import { getProjectByIdAction } from "../../../../../actions/projectActions";
 import { notFound } from "next/navigation";
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "../../../../lib/auth";
-import ClientAdrsPage from "../../../../components/ClientAdrsPage";
+import { authOptions } from "../../../../../lib/auth";
+import ClientAdrsPage from "../../../../../components/ClientAdrsPage";
 import {
   AdrProjectContext,
   AdrRouteFeedback,
   AdrSummary,
   canUserManageAdrs,
-} from "../../../../components/AdrShared";
+} from "../../../../../components/AdrShared";
 
 export const metadata = {
   title: "ADRs | Pillar",

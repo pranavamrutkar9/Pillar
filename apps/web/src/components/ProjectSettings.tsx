@@ -300,6 +300,7 @@ export default function ProjectSettings({
           <PublicProfileTab
             workspaceId={project.workspaceId}
             projectId={project.id}
+            projectName={project.name}
             initialShowcasePolicy={project.showcasePolicy ?? "NONE"}
             initialTechStack={project.techStack ?? []}
             isWorkspaceAdmin={permissions.isWorkspaceAdmin}

@@ -1,14 +1,14 @@
-import { getIssuesAction } from "../../../../actions/issueActions";
-import { getProjectByIdAction } from "../../../../actions/projectActions";
-import { getCyclesAction } from "../../../../actions/cycleActions";
-import { getModulesAction } from "../../../../actions/moduleActions";
+import { getIssuesAction } from "../../../../../actions/issueActions";
+import { getProjectByIdAction } from "../../../../../actions/projectActions";
+import { getCyclesAction } from "../../../../../actions/cycleActions";
+import { getModulesAction } from "../../../../../actions/moduleActions";
 import { notFound } from "next/navigation";
 import { cookies } from "next/headers";
-import { ProjectStoreProvider } from "../../../../components/ProjectStore";
-import ClientIssuesPage from "../../../../components/ClientIssuesPage";
+import { ProjectStoreProvider } from "../../../../../components/ProjectStore";
+import ClientIssuesPage from "../../../../../components/ClientIssuesPage";
 
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "../../../../lib/auth";
+import { authOptions } from "../../../../../lib/auth";
 
 export default async function IssuesPage(props: { params: Promise<{ projectId: string }>, searchParams: Promise<{ viewerToken?: string }> }) {
   const { projectId } = await props.params;

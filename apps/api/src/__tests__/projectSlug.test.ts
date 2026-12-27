@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   isCuid,
@@ -44,6 +46,18 @@ describe('projectSlug rules and rename planning', () => {
     for (const word of ['admin', 'api', 'new', 'explore', 'pillar', 'sitemap', 'sitemap.xml']) {
       expect(validateProjectSlug(word).valid).toBe(false);
     }
+  });
+
+  it('keeps RESERVED_PROJECT_SLUGS in sync with apps/web/src/lib/projectSlug.ts', async () => {
+    const webModuleUrl = pathToFileURL(
+      path.resolve(__dirname, '../../../web/src/lib/projectSlug.ts')
+    ).href;
+    const webSlugMod = (await import(webModuleUrl)) as {
+      RESERVED_PROJECT_SLUGS: Set<string>;
+    };
+    expect([...webSlugMod.RESERVED_PROJECT_SLUGS].sort()).toEqual(
+      [...RESERVED_PROJECT_SLUGS].sort()
+    );
   });
 
   it('plans noop, caseOnly, rename, reclaim, and enforces 2-per-30-days cap', () => {

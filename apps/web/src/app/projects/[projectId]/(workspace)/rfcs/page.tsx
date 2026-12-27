@@ -1,15 +1,15 @@
-import { getRfcsSafeAction } from "../../../../actions/rfcActions";
-import { getProjectByIdAction } from "../../../../actions/projectActions";
+import { getRfcsSafeAction } from "../../../../../actions/rfcActions";
+import { getProjectByIdAction } from "../../../../../actions/projectActions";
 import { notFound } from "next/navigation";
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "../../../../lib/auth";
-import ClientRfcsPage from "../../../../components/ClientRfcsPage";
+import { authOptions } from "../../../../../lib/auth";
+import ClientRfcsPage from "../../../../../components/ClientRfcsPage";
 import {
   canUserManageRfcs,
   RfcProjectContext,
   RfcRouteFeedback,
   RfcSummary,
-} from "../../../../components/RfcShared";
+} from "../../../../../components/RfcShared";
 
 export const metadata = {
   title: "RFCs | Pillar",

@@ -1,15 +1,15 @@
-import { getRfcSafeAction } from "../../../../../actions/rfcActions";
-import { getProjectByIdAction } from "../../../../../actions/projectActions";
+import { getRfcSafeAction } from "../../../../../../actions/rfcActions";
+import { getProjectByIdAction } from "../../../../../../actions/projectActions";
 import { notFound } from "next/navigation";
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "../../../../../lib/auth";
-import ClientRfcDetail from "../../../../../components/ClientRfcDetail";
+import { authOptions } from "../../../../../../lib/auth";
+import ClientRfcDetail from "../../../../../../components/ClientRfcDetail";
 import {
   canUserManageRfcs,
   RfcDetailRecord,
   RfcProjectContext,
   RfcRouteFeedback,
-} from "../../../../../components/RfcShared";
+} from "../../../../../../components/RfcShared";
 
 export const metadata = {
   title: "Request for Comments | Pillar",
