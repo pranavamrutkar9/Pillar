@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { ReactNode } from "react";
 import Link from "next/link";
 import { getProjectByIdAction } from "../../../../actions/projectActions";
@@ -11,6 +12,10 @@ import GlobalSearch from "../../../../components/Search/GlobalSearch";
 import ProjectNav from "../../../../components/ProjectNav";
 import { ThemeToggle } from "../../../../components/ThemeToggle";
 import { UserMenu } from "../../../../components/UserMenu";
+
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+};
 
 export default async function ProjectLayout(props: { params: Promise<{ projectId: string }>, children: ReactNode }) {
   const { projectId } = await props.params;

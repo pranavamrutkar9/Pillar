@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "pnpm --parallel -r dev",
-    "test:e2e:profiles": "playwright test e2e/tests/public-profiles.spec.ts"
+    "test:e2e:profiles": "playwright test e2e/tests/public-profiles.spec.ts",
+    "test:e2e:showcase": "playwright test e2e/tests/project-showcase.spec.ts"
   },
   "devEngines": {
     "packageManager": {
