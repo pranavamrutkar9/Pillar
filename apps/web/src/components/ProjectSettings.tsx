@@ -12,16 +12,20 @@ import {
   Share2,
   ShieldCheck,
   Tag,
+  Users,
   X,
 } from "lucide-react";
 import WorkflowStatusesTab from "./settings/WorkflowStatusesTab";
 import IssueLabelsTab from "./settings/IssueLabelsTab";
+import ProjectMembersTab from "./settings/ProjectMembersTab";
 import PublicSharingTab from "./settings/PublicSharingTab";
 import GithubIntegrationTab from "./settings/GithubIntegrationTab";
 import PublicProfileTab from "./settings/PublicProfileTab";
+import type { ProjectMemberListItem } from "../actions/projectMemberActions";
 import {
   SETTINGS_TABS,
   SettingsLabelRecord,
+  SettingsModuleRecord,
   SettingsPermissions,
   SettingsProjectContext,
   SettingsPullRequestRecord,
@@ -34,6 +38,8 @@ interface ProjectSettingsProps {
   project: SettingsProjectContext;
   initialShares: SettingsShareRecord[];
   initialPullRequests: SettingsPullRequestRecord[];
+  initialMembers?: ProjectMemberListItem[];
+  initialModules?: SettingsModuleRecord[];
   permissions: SettingsPermissions;
   initialTab?: SettingsTabId;
 }
@@ -41,6 +47,7 @@ interface ProjectSettingsProps {
 const TAB_ICONS: Record<SettingsTabId, React.ComponentType<{ className?: string }>> = {
   statuses: Layers,
   labels: Tag,
+  members: Users,
   sharing: Share2,
   github: GitBranch,
   profile: Globe,
@@ -50,6 +57,8 @@ export default function ProjectSettings({
   project,
   initialShares,
   initialPullRequests,
+  initialMembers = [],
+  initialModules = [],
   permissions,
   initialTab = "statuses",
 }: ProjectSettingsProps) {
@@ -58,6 +67,7 @@ export default function ProjectSettings({
     project.issueStatuses || []
   );
   const [labels, setLabels] = useState<SettingsLabelRecord[]>(project.issueLabels || []);
+  const [members, setMembers] = useState<ProjectMemberListItem[]>(initialMembers);
   const [shares, setShares] = useState<SettingsShareRecord[]>(initialShares);
   const [feedback, setFeedback] = useState<{
     type: "error" | "success";
@@ -108,6 +118,8 @@ export default function ProjectSettings({
         return String(statuses.length);
       case "labels":
         return String(labels.length);
+      case "members":
+        return String(members.length);
       case "sharing":
         return permissions.isWorkspaceAdmin ? String(shares.length) : null;
       case "github":
@@ -269,6 +281,18 @@ export default function ProjectSettings({
             labels={labels}
             canManage={permissions.isProjectAdmin}
             onLabelsChange={setLabels}
+            onNotify={setFeedback}
+          />
+        )}
+
+        {activeTab === "members" && (
+          <ProjectMembersTab
+            projectId={project.id}
+            initialMembers={members}
+            workspaceMembers={project.workspace?.members || []}
+            modules={initialModules}
+            canManage={permissions.isProjectAdmin}
+            onMembersChange={setMembers}
             onNotify={setFeedback}
           />
         )}

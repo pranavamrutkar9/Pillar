@@ -4,7 +4,7 @@ import { ArrowLeft, Lock } from "lucide-react";
 
 import type { ProjectShowcasePolicy } from "../../lib/profilePrivacy";
 
-export type SettingsTabId = "statuses" | "labels" | "sharing" | "github" | "profile";
+export type SettingsTabId = "statuses" | "labels" | "members" | "sharing" | "github" | "profile";
 
 export interface SettingsStatusRecord {
   id: string;
@@ -46,6 +46,11 @@ export interface SettingsPullRequestRecord {
       sequenceId: number;
     };
   }>;
+}
+
+export interface SettingsModuleRecord {
+  id: string;
+  name: string;
 }
 
 export interface SettingsMemberRecord {
@@ -106,6 +111,12 @@ export const SETTINGS_TABS: ReadonlyArray<{
     description: "Create, rename, recolor, and clean up issue categorization tags.",
   },
   {
+    id: "members",
+    label: "Project Members",
+    shortLabel: "Members",
+    description: "Manage project members, roles, assigned modules, and onboarding leads.",
+  },
+  {
     id: "sharing",
     label: "Public Sharing",
     shortLabel: "Sharing",
@@ -140,6 +151,7 @@ export function normalizeSettingsTab(tab?: string | null): SettingsTabId {
   if (
     tab === "statuses" ||
     tab === "labels" ||
+    tab === "members" ||
     tab === "sharing" ||
     tab === "github" ||
     tab === "profile"

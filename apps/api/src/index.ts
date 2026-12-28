@@ -11,6 +11,7 @@ import workspacesRouter from './routes/workspaces.js'
 import invitesRouter from './routes/invites.js'
 import projectsRouter from './routes/projects.js'
 import projectSingularRouter from './routes/project.js'
+import projectMembersRouter from './routes/projectMembers.js'
 import issuesRouter from './routes/issues.js'
 import commentsRouter from './routes/comments.js'
 import statusesRouter from './routes/statuses.js'
@@ -41,6 +42,7 @@ app.use('/api/profiles', profilesRouter)
 app.use('/api/showcase', showcaseRouter)
 app.use('/api/workspaces', workspacesRouter)
 app.use('/api/workspaces/:workspaceId/projects', projectsRouter)
+app.use('/api/projects/:projectId/members', projectMembersRouter)
 app.use('/api/projects', projectSingularRouter)
 app.use('/api/projects/:projectId/issues', issuesRouter)
 app.use('/api/projects/:projectId/statuses', statusesRouter)

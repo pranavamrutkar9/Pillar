@@ -4,10 +4,13 @@ import { authOptions } from "../../../../../lib/auth";
 import { getProjectByIdAction } from "../../../../../actions/projectActions";
 import { getProjectSharesAction } from "../../../../../actions/shareActions";
 import { getProjectPullRequestsAction } from "../../../../../actions/githubActions";
+import { getProjectMembersAction } from "../../../../../actions/projectMemberActions";
+import { getModulesAction } from "../../../../../actions/moduleActions";
 import ProjectSettings from "../../../../../components/ProjectSettings";
 import {
   normalizeSettingsTab,
   resolveSettingsPermissions,
+  SettingsModuleRecord,
   SettingsProjectContext,
   SettingsPullRequestRecord,
   SettingsRouteFeedback,
@@ -50,7 +53,7 @@ export default async function SettingsPage(props: {
   const permissions = resolveSettingsPermissions(project, session.user);
   const initialTab = normalizeSettingsTab(tab);
 
-  const [initialShares, initialPullRequests] = await Promise.all([
+  const [initialShares, initialPullRequests, initialMembers, initialModules] = await Promise.all([
     permissions.isWorkspaceAdmin
       ? getProjectSharesAction(project.workspaceId, project.id)
           .then((data) => (Array.isArray(data) ? (data as SettingsShareRecord[]) : []))
@@ -63,6 +66,19 @@ export default async function SettingsPage(props: {
           )
           .catch(() => [] as SettingsPullRequestRecord[])
       : Promise.resolve([] as SettingsPullRequestRecord[]),
+    getProjectMembersAction(project.id)
+      .then((res) => (res.success ? res.data : []))
+      .catch(() => []),
+    getModulesAction(project.id)
+      .then((data) =>
+        Array.isArray(data)
+          ? data.map((m: { id: string; name: string }): SettingsModuleRecord => ({
+              id: m.id,
+              name: m.name,
+            }))
+          : []
+      )
+      .catch(() => [] as SettingsModuleRecord[]),
   ]);
 
   return (
@@ -70,6 +86,8 @@ export default async function SettingsPage(props: {
       project={project}
       initialShares={initialShares}
       initialPullRequests={initialPullRequests}
+      initialMembers={initialMembers}
+      initialModules={initialModules}
       permissions={permissions}
       initialTab={initialTab}
     />

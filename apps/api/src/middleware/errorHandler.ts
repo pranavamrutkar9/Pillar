@@ -20,6 +20,10 @@ export const errorHandler = (
     return errorResponse(res, 'A record with that value already exists', 409);
   }
   
+  if (err.name === 'ConflictError') {
+    return errorResponse(res, err.message || 'Conflict', 409);
+  }
+
   if (err.name === 'BadRequestError') {
     return errorResponse(res, err.message || 'Bad request', 400);
   }
