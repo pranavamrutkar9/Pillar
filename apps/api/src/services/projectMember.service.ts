@@ -1,7 +1,14 @@
-import { Prisma, ProjectRole, WorkspaceRole } from '@prisma/client';
+import {
+  OnboardingArtifactStatus,
+  OnboardingJobKind,
+  Prisma,
+  ProjectRole,
+  WorkspaceRole,
+} from '@prisma/client';
 import { prisma } from '../db/client.js';
 import { lockProjectRow } from '../lib/dbLocks.js';
 import { eventService } from './event.service.js';
+import { cancelJobsFor, enqueueJob } from './onboarding/dispatch/generationQueue.js';
 import type {
   AddProjectMemberInput,
   UpdateProjectMemberInput,
@@ -195,28 +202,29 @@ export const projectMemberService = {
               throw createHttpError('NotFoundError', 'Project not found');
             }
 
-            const workspaceMember = await tx.workspaceMember.findUnique({
-              where: {
-                workspaceId_userId: {
-                  workspaceId: project.workspaceId,
-                  userId: input.userId,
+            const [workspaceMember, existing] = await Promise.all([
+              tx.workspaceMember.findUnique({
+                where: {
+                  workspaceId_userId: {
+                    workspaceId: project.workspaceId,
+                    userId: input.userId,
+                  },
                 },
-              },
-              select: { id: true },
-            });
+                select: { id: true },
+              }),
+              tx.projectMember.findUnique({
+                where: {
+                  projectId_userId: { projectId, userId: input.userId },
+                },
+                select: { id: true },
+              }),
+            ]);
             if (!workspaceMember) {
               throw createHttpError(
                 'BadRequestError',
                 'User must be a member of the project workspace'
               );
             }
-
-            const existing = await tx.projectMember.findUnique({
-              where: {
-                projectId_userId: { projectId, userId: input.userId },
-              },
-              select: { id: true },
-            });
             if (existing) {
               throw createHttpError(
                 'ConflictError',
@@ -224,19 +232,20 @@ export const projectMemberService = {
               );
             }
 
-            if (input.assignedModuleId !== undefined && input.assignedModuleId !== null) {
-              await validateAssignedModule(tx, projectId, input.assignedModuleId);
-            }
-
-            if (input.leadId !== undefined && input.leadId !== null) {
-              await validateLead(
-                tx,
-                projectId,
-                project.workspaceId,
-                input.userId,
-                input.leadId
-              );
-            }
+            await Promise.all([
+              input.assignedModuleId !== undefined && input.assignedModuleId !== null
+                ? validateAssignedModule(tx, projectId, input.assignedModuleId)
+                : Promise.resolve(),
+              input.leadId !== undefined && input.leadId !== null
+                ? validateLead(
+                    tx,
+                    projectId,
+                    project.workspaceId,
+                    input.userId,
+                    input.leadId
+                  )
+                : Promise.resolve(),
+            ]);
 
             const member = await tx.projectMember.create({
               data: {
@@ -250,9 +259,57 @@ export const projectMemberService = {
               select: memberSelect,
             });
 
+            if (member.onboardingEnabled) {
+              const existingBrief = await tx.onboardingBrief.findUnique({
+                where: {
+                  projectId_userId: { projectId, userId: member.userId },
+                },
+                select: { id: true, version: true },
+              });
+
+              const brief = existingBrief
+                ? await tx.onboardingBrief.update({
+                    where: { id: existingBrief.id },
+                    data: {
+                      assignedModuleId: member.assignedModuleId,
+                      memberJoinedAt: member.joinedAt,
+                      status: OnboardingArtifactStatus.PENDING,
+                      content: Prisma.JsonNull,
+                      sourceSnapshot: Prisma.JsonNull,
+                      error: null,
+                      version: existingBrief.version + 1,
+                      generationModel: null,
+                      usedFallback: false,
+                      dismissedAt: null,
+                      archivedAt: null,
+                      generatedAt: null,
+                    },
+                    select: { id: true, version: true },
+                  })
+                : await tx.onboardingBrief.create({
+                    data: {
+                      projectId,
+                      userId: member.userId,
+                      assignedModuleId: member.assignedModuleId,
+                      memberJoinedAt: member.joinedAt,
+                      status: OnboardingArtifactStatus.PENDING,
+                      version: 1,
+                    },
+                    select: { id: true, version: true },
+                  });
+
+              await enqueueJob(tx, {
+                projectId,
+                userId: member.userId,
+                kind: OnboardingJobKind.DAY0_BRIEF,
+                version: brief.version,
+                memberJoinedAt: member.joinedAt,
+              });
+            }
+
             return { member, workspaceId: project.workspaceId };
           },
-          { maxWait: 10000, timeout: 20000 }
+          { maxWait: 10000, timeout: 30000 }
         );
       } catch (err) {
         if (isUniqueConstraintError(err)) {
@@ -351,6 +408,22 @@ export const projectMemberService = {
             select: memberSelect,
           });
 
+          if (
+            input.assignedModuleId !== undefined &&
+            input.assignedModuleId !== existing.assignedModuleId
+          ) {
+            await tx.onboardingBrief.updateMany({
+              where: {
+                projectId,
+                userId: targetUserId,
+                status: { not: OnboardingArtifactStatus.ARCHIVED },
+              },
+              data: {
+                assignedModuleId: member.assignedModuleId,
+              },
+            });
+          }
+
           return { member, workspaceId: project.workspaceId, previous: existing };
         },
         { maxWait: 10000, timeout: 20000 }
@@ -408,6 +481,42 @@ export const projectMemberService = {
           await tx.projectMember.delete({
             where: {
               projectId_userId: { projectId, userId: targetUserId },
+            },
+          });
+
+          const targetWorkspaceMember = await tx.workspaceMember.findUnique({
+            where: {
+              workspaceId_userId: {
+                workspaceId: project.workspaceId,
+                userId: targetUserId,
+              },
+            },
+            select: { role: true },
+          });
+
+          if (targetWorkspaceMember?.role !== WorkspaceRole.ADMIN) {
+            await tx.projectMember.updateMany({
+              where: {
+                projectId,
+                leadId: targetUserId,
+              },
+              data: {
+                leadId: null,
+              },
+            });
+          }
+
+          await cancelJobsFor(tx, projectId, targetUserId);
+
+          await tx.onboardingBrief.updateMany({
+            where: {
+              projectId,
+              userId: targetUserId,
+              status: { not: OnboardingArtifactStatus.ARCHIVED },
+            },
+            data: {
+              status: OnboardingArtifactStatus.ARCHIVED,
+              archivedAt: new Date(),
             },
           });
 

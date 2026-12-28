@@ -78,6 +78,29 @@ enum NotificationType {
   COMMENT_MENTION
   STATUS_CHANGED
   PROJECT_MILESTONE_SHIPPED
+  ONBOARDING_BRIEF_READY
+  ONBOARDING_READINESS_READY
+}
+
+enum OnboardingArtifactStatus {
+  PENDING
+  GENERATING
+  READY
+  FAILED
+  ARCHIVED
+}
+
+enum OnboardingJobKind {
+  DAY0_BRIEF
+  DAY7_READINESS
+}
+
+enum OnboardingJobStatus {
+  PENDING
+  CLAIMED
+  COMPLETED
+  FAILED
+  CANCELLED
 }
 
 enum GithubCheckState {
@@ -185,6 +208,8 @@ model User {
   modulesPreviousHistory ModuleOwnershipHistory[]   @relation("ModulePreviousOwner")
   projectFollows         ProjectFollow[]
   onboardingLeadFor      ProjectMember[]            @relation("MemberOnboardingLead")
+  onboardingBriefs       OnboardingBrief[]
+  onboardingJobs         OnboardingGenerationJob[]
 
   @@map("users")
 }
@@ -286,8 +311,10 @@ model Project {
   dailySummaries DailyContributionSummary[]
   projectPrivacy UserProjectPrivacy[]
   slugEntries    ProjectSlug[]
-  milestones     ProjectMilestone[]
-  followers      ProjectFollow[]
+  milestones       ProjectMilestone[]
+  followers        ProjectFollow[]
+  onboardingBriefs OnboardingBrief[]
+  onboardingJobs   OnboardingGenerationJob[]
 
   @@unique([workspaceId, slug])
   @@index([workspaceId])
@@ -465,6 +492,7 @@ model Module {
   RfcModule        RfcModule[]
   ownershipHistory ModuleOwnershipHistory[]
   assignedMembers  ProjectMember[]          @relation("MemberAssignedModule")
+  onboardingBriefs OnboardingBrief[]        @relation("BriefAssignedModule")
 
   @@index([projectId])
   @@index([ownerId])
@@ -1013,4 +1041,61 @@ model ProjectFollow {
   @@unique([projectId, userId])
   @@index([userId])
   @@map("project_follows")
+}
+
+model OnboardingGenerationJob {
+  id             String              @id @default(cuid())
+  projectId      String
+  userId         String
+  kind           OnboardingJobKind
+  version        Int
+  memberJoinedAt DateTime
+  status         OnboardingJobStatus @default(PENDING)
+  attemptCount   Int                 @default(0)
+  maxAttempts    Int                 @default(5)
+  nextRetryAt    DateTime            @default(now())
+  leaseOwner     String?
+  leaseExpiresAt DateTime?
+  payload        Json?
+  lastError      String?
+  completedAt    DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId, kind, version])
+  @@index([status, nextRetryAt, leaseExpiresAt])
+  @@index([projectId, userId])
+  @@map("onboarding_generation_jobs")
+}
+
+model OnboardingBrief {
+  id               String                   @id @default(cuid())
+  projectId        String
+  userId           String
+  assignedModuleId String?
+  memberJoinedAt   DateTime
+  status           OnboardingArtifactStatus @default(PENDING)
+  content          Json?
+  sourceSnapshot   Json?
+  error            String?
+  version          Int                      @default(1)
+  generationModel  String?
+  usedFallback     Boolean                  @default(false)
+  dismissedAt      DateTime?
+  archivedAt       DateTime?
+  generatedAt      DateTime?
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+
+  project        Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user           User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignedModule Module? @relation("BriefAssignedModule", fields: [assignedModuleId], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, userId])
+  @@index([projectId, status])
+  @@index([status, archivedAt])
+  @@map("onboarding_briefs")
 }

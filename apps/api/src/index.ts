@@ -72,9 +72,12 @@ app.use(errorHandler)
 
 import { createServer } from 'http'
 import { initSocket } from './lib/socket.js'
+import { startPoller } from './services/onboarding/dispatch/dbPoller.js'
 
 const httpServer = createServer(app)
 initSocket(httpServer)
+
+startPoller()
 
 const port = Number(process.env.PORT) || 4000
 httpServer.listen(port, () => console.log(`API & Socket Server running on port ${port}`))
