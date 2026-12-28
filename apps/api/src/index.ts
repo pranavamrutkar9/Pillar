@@ -70,13 +70,16 @@ app.use('/api/workspaces/:workspaceId/prd', prdBreakdownRouter)
 
 app.use(errorHandler)
 
+import { OnboardingJobKind } from '@prisma/client'
 import { createServer } from 'http'
 import { initSocket } from './lib/socket.js'
-import { startPoller } from './services/onboarding/dispatch/dbPoller.js'
+import { registerHandler, startPoller } from './services/onboarding/dispatch/dbPoller.js'
+import { generateDay0Brief } from './services/onboarding/generateDay0Brief.js'
 
 const httpServer = createServer(app)
 initSocket(httpServer)
 
+registerHandler(OnboardingJobKind.DAY0_BRIEF, (job) => generateDay0Brief(job))
 startPoller()
 
 const port = Number(process.env.PORT) || 4000

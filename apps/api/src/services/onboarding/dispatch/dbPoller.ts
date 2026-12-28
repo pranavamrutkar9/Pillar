@@ -5,6 +5,7 @@ import {
   ClaimedOnboardingJob,
   markFailedTerminal,
   releaseForRetry,
+  sweepExpiredExhaustedJobs,
 } from './generationQueue.js';
 import { finalizeJob, FinalizeJobResult, GenerationResultPayload } from './finalize.js';
 
@@ -15,6 +16,7 @@ export type OnboardingJobHandler = (
 export interface PollerTickResult {
   ran: boolean;
   skipped?: boolean;
+  swept?: number;
   jobId?: string;
   finalized?: boolean;
   reason?: string;
@@ -72,9 +74,10 @@ export async function runPollerTick(
 
   tickInFlight = true;
   try {
+    const swept = await sweepExpiredExhaustedJobs(registeredKinds);
     const job = await claimDueJob(instanceId, registeredKinds);
     if (!job) {
-      return { ran: false, reason: 'no_due_jobs' };
+      return { ran: false, swept, reason: 'no_due_jobs' };
     }
 
     const handler = handlers.get(job.kind);

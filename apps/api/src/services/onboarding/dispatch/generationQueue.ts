@@ -7,6 +7,7 @@ import {
 } from '@prisma/client';
 import { prisma } from '../../../db/client.js';
 import { lockProjectRow } from '../../../lib/dbLocks.js';
+import { redactSecrets } from '../evidence/secretRedaction.js';
 
 export const LEASE_DURATION_MS = 120_000;
 export const BACKOFF_MS: readonly number[] = [15_000, 60_000, 300_000, 900_000];
@@ -51,13 +52,8 @@ export function redactAndTruncateError(err: unknown): string {
         ? err
         : 'Unknown error';
 
-  const redacted = raw
-    .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, '[REDACTED_PRIVATE_KEY]')
-    .replace(/\b(?:postgres(?:ql)?|rediss?|mongodb(?:\+srv)?|mysql):\/\/[^\s"'`]+/gi, '[REDACTED_URI]')
-    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
-    .replace(/\b(?:sk|pk_live|sk_live|ghp|gho|ghu|ghs|github_pat|gsk|re|xox[bpars]|AIza)[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_SECRET]')
-    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[REDACTED_JWT]')
-    .replace(/\b(?:password|passwd|secret|api[_-]?key|token)\s*[:=]\s*[^\s,;'"`]+/gi, '[REDACTED_CREDENTIAL]')
+  const { text: secretRedacted } = redactSecrets(raw);
+  const redacted = secretRedacted
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[REDACTED_EMAIL]')
     .replace(/\s+/g, ' ')
     .trim();
@@ -154,6 +150,7 @@ export async function claimDueJob(
                     OR (
                       "status" = 'CLAIMED'
                       AND "leaseExpiresAt" < NOW()
+                      AND "attemptCount" < "maxAttempts"
                     )
                   )
                 ORDER BY "nextRetryAt" ASC, "createdAt" ASC
@@ -184,6 +181,7 @@ export async function claimDueJob(
                   OR (
                     "status" = 'CLAIMED'
                     AND "leaseExpiresAt" < NOW()
+                    AND "attemptCount" < "maxAttempts"
                   )
                 )
                 ORDER BY "nextRetryAt" ASC, "createdAt" ASC
@@ -320,4 +318,104 @@ export async function cancelJobsFor(
   });
 
   return res.count;
+}
+
+/**
+ * Sweeps CLAIMED jobs whose lease expired AND that have already exhausted maxAttempts,
+ * marking them terminally FAILED and marking matching non-archived DAY0_BRIEF rows FAILED
+ * inside lockProjectRow-serialized transactions.
+ */
+export async function sweepExpiredExhaustedJobs(
+  allowedKinds?: OnboardingJobKind[]
+): Promise<number> {
+  if (allowedKinds && allowedKinds.length === 0) {
+    return 0;
+  }
+
+  const exhausted =
+    allowedKinds && allowedKinds.length > 0
+      ? await prisma.$queryRaw<
+          Array<{
+            id: string;
+            projectId: string;
+            userId: string;
+            kind: OnboardingJobKind;
+            version: number;
+          }>
+        >`
+          SELECT "id", "projectId", "userId", "kind", "version"
+          FROM "onboarding_generation_jobs"
+          WHERE "status" = 'CLAIMED'
+            AND "leaseExpiresAt" < NOW()
+            AND "attemptCount" >= "maxAttempts"
+            AND "kind"::text = ANY(${allowedKinds}::text[])
+          LIMIT 25
+        `
+      : await prisma.$queryRaw<
+          Array<{
+            id: string;
+            projectId: string;
+            userId: string;
+            kind: OnboardingJobKind;
+            version: number;
+          }>
+        >`
+          SELECT "id", "projectId", "userId", "kind", "version"
+          FROM "onboarding_generation_jobs"
+          WHERE "status" = 'CLAIMED'
+            AND "leaseExpiresAt" < NOW()
+            AND "attemptCount" >= "maxAttempts"
+          LIMIT 25
+        `;
+
+  let swept = 0;
+  const terminalMessage = 'Lease expired after maximum attempts';
+
+  for (const job of exhausted) {
+    const didSweep = await prisma.$transaction(
+      async (tx) => {
+        await lockProjectRow(tx, job.projectId);
+
+        const updated = await tx.$executeRaw`
+          UPDATE "onboarding_generation_jobs"
+          SET
+            "status" = 'FAILED',
+            "leaseOwner" = NULL,
+            "leaseExpiresAt" = NULL,
+            "lastError" = ${terminalMessage},
+            "updatedAt" = NOW()
+          WHERE "id" = ${job.id}
+            AND "status" = 'CLAIMED'
+            AND "leaseExpiresAt" < NOW()
+            AND "attemptCount" >= "maxAttempts"
+        `;
+
+        if (updated === 0) {
+          return false;
+        }
+
+        if (job.kind === OnboardingJobKind.DAY0_BRIEF) {
+          await tx.onboardingBrief.updateMany({
+            where: {
+              projectId: job.projectId,
+              userId: job.userId,
+              version: job.version,
+              status: { not: OnboardingArtifactStatus.ARCHIVED },
+            },
+            data: {
+              status: OnboardingArtifactStatus.FAILED,
+              error: terminalMessage,
+            },
+          });
+        }
+
+        return true;
+      },
+      { maxWait: 10000, timeout: 15000 }
+    );
+
+    if (didSweep) swept += 1;
+  }
+
+  return swept;
 }

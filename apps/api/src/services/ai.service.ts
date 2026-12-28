@@ -14,6 +14,41 @@ export interface AIProvider {
   generateProjectBreakdown(prdText: string, answers?: Record<string, string>): Promise<ProjectBreakdownOutput>;
 }
 
+export interface StructuredCallInput<T> {
+  system: string;
+  userJson: string;
+  zodSchema: z.ZodType<T>;
+  maxOutputTokens?: number;
+  signal?: AbortSignal;
+}
+
+export interface StructuredCallResult<T> {
+  data: T;
+  provider: "groq" | "gemini";
+  model: string;
+  durationMs: number;
+}
+
+const STRUCTURED_CALL_TIMEOUT_MS = 20_000;
+const DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS = 1500;
+
+function combineAbortSignals(callerSignal?: AbortSignal): AbortSignal {
+  const timeoutSignal = AbortSignal.timeout(STRUCTURED_CALL_TIMEOUT_MS);
+  if (!callerSignal) return timeoutSignal;
+  if (callerSignal.aborted) return callerSignal;
+  return AbortSignal.any([callerSignal, timeoutSignal]);
+}
+
+function formatZodIssues(err: unknown): string {
+  if (err instanceof z.ZodError) {
+    return err.issues
+      .map((i) => `${i.path.join(".") || "root"}: ${i.message}`)
+      .slice(0, 6)
+      .join("; ");
+  }
+  return err instanceof Error ? err.message.slice(0, 200) : "Invalid JSON";
+}
+
 const standupSchema = z.object({
   yesterday: z.array(z.string()),
   today: z.array(z.string()),
@@ -868,6 +903,244 @@ export class UniversalAIProvider implements AIProvider {
       }
     }
     return this.geminiProvider.generateProjectBreakdown(prdText, answers);
+  }
+
+  private isGeminiConfigured(): boolean {
+    const key = process.env.GEMINI_API_KEY;
+    return typeof key === "string" && key.trim().length > 0;
+  }
+
+  private getGroqStructuredModels(): string[] {
+    const primary = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
+    return Array.from(new Set([primary, "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]));
+  }
+
+  private getGeminiStructuredModels(): string[] {
+    const primary = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+    return Array.from(
+      new Set([primary, "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-flash-lite-latest"])
+    );
+  }
+
+  private async invokeGroqStructuredRaw(
+    model: string,
+    system: string,
+    userPrompt: string,
+    maxOutputTokens: number,
+    signal?: AbortSignal
+  ): Promise<{ ok: true; text: string; status: number; durationMs: number } | { ok: false; status: number; durationMs: number; error: Error }> {
+    const apiKey = (process.env.GROQ_API_KEY || "").trim();
+    const started = Date.now();
+    try {
+      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: userPrompt },
+          ],
+          response_format: { type: "json_object" },
+          temperature: 0.2,
+          max_tokens: maxOutputTokens,
+        }),
+        signal: combineAbortSignals(signal),
+      });
+      const durationMs = Date.now() - started;
+      console.log(`[AI Structured] provider=groq model=${model} status=${res.status} durationMs=${durationMs}`);
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: res.status,
+          durationMs,
+          error: new Error(`Groq HTTP ${res.status}`),
+        };
+      }
+      const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+      const content = data.choices?.[0]?.message?.content;
+      if (!content || typeof content !== "string") {
+        return {
+          ok: false,
+          status: res.status,
+          durationMs,
+          error: new Error("Groq returned empty content"),
+        };
+      }
+      return { ok: true, text: content, status: res.status, durationMs };
+    } catch (err: any) {
+      const durationMs = Date.now() - started;
+      const errName = err?.name || "Error";
+      console.log(`[AI Structured] provider=groq model=${model} status=error:${errName} durationMs=${durationMs}`);
+      return {
+        ok: false,
+        status: 0,
+        durationMs,
+        error: err instanceof Error ? err : new Error(String(err)),
+      };
+    }
+  }
+
+  private async invokeGeminiStructuredRaw(
+    model: string,
+    system: string,
+    userPrompt: string,
+    maxOutputTokens: number,
+    signal?: AbortSignal
+  ): Promise<{ ok: true; text: string; status: number; durationMs: number } | { ok: false; status: number; durationMs: number; error: Error }> {
+    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const started = Date.now();
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: system }],
+          },
+          contents: [
+            {
+              role: "user",
+              parts: [{ text: userPrompt }],
+            },
+          ],
+          generationConfig: {
+            responseMimeType: "application/json",
+            temperature: 0.2,
+            maxOutputTokens,
+          },
+        }),
+        signal: combineAbortSignals(signal),
+      });
+      const durationMs = Date.now() - started;
+      console.log(`[AI Structured] provider=gemini model=${model} status=${res.status} durationMs=${durationMs}`);
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: res.status,
+          durationMs,
+          error: new Error(`Gemini HTTP ${res.status}`),
+        };
+      }
+      const data = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const content = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!content || typeof content !== "string") {
+        return {
+          ok: false,
+          status: res.status,
+          durationMs,
+          error: new Error("Gemini returned empty content"),
+        };
+      }
+      return { ok: true, text: content, status: res.status, durationMs };
+    } catch (err: any) {
+      const durationMs = Date.now() - started;
+      const errName = err?.name || "Error";
+      console.log(`[AI Structured] provider=gemini model=${model} status=error:${errName} durationMs=${durationMs}`);
+      return {
+        ok: false,
+        status: 0,
+        durationMs,
+        error: err instanceof Error ? err : new Error(String(err)),
+      };
+    }
+  }
+
+  /**
+   * Hardened structured JSON call for new onboarding features ONLY.
+   * - Groq cascade first (if GROQ_API_KEY configured), then Gemini cascade.
+   * - 20s per-request timeout combined with caller AbortSignal.
+   * - Default maxOutputTokens = 1500.
+   * - No in-call retry on HTTP 429 (falls through immediately to next model/provider).
+   * - Up to 1 repair retry per model on invalid JSON / Zod failure.
+   * - Never logs prompt content; logs provider, model, status, durationMs only.
+   * - Throws if all providers/models fail (caller owns deterministic fallback).
+   */
+  async callStructured<T>(input: StructuredCallInput<T>): Promise<StructuredCallResult<T>> {
+    const maxOutputTokens = input.maxOutputTokens ?? DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS;
+    const { system, userJson, zodSchema, signal } = input;
+    const overallStart = Date.now();
+    let lastError: Error = new Error("No AI provider configured");
+
+    const attemptWithModel = async (
+      provider: "groq" | "gemini",
+      model: string
+    ): Promise<StructuredCallResult<T> | null> => {
+      const invoke =
+        provider === "groq"
+          ? (promptText: string) =>
+              this.invokeGroqStructuredRaw(model, system, promptText, maxOutputTokens, signal)
+          : (promptText: string) =>
+              this.invokeGeminiStructuredRaw(model, system, promptText, maxOutputTokens, signal);
+
+      let promptText = userJson;
+      // Up to 2 attempts on this model: initial call + at most 1 JSON/Zod repair retry
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (signal?.aborted) {
+          throw new Error("Structured AI call aborted by caller budget");
+        }
+
+        const raw = await invoke(promptText);
+        if (!raw.ok) {
+          lastError = raw.error;
+          // No in-call retry on HTTP errors (including 429) or network/timeout errors
+          return null;
+        }
+
+        try {
+          const cleaned = cleanJsonText(raw.text);
+          const parsedJson = JSON.parse(cleaned);
+          const validated = zodSchema.parse(parsedJson);
+          return {
+            data: validated,
+            provider,
+            model,
+            durationMs: Date.now() - overallStart,
+          };
+        } catch (parseErr) {
+          lastError = new Error(`Invalid structured output: ${formatZodIssues(parseErr)}`);
+          if (attempt === 0) {
+            promptText =
+              `${userJson}\n\nREPAIR_REQUIRED: Previous response failed validation (${formatZodIssues(parseErr)}). ` +
+              `Return ONLY strictly valid JSON matching the exact schema.`;
+            continue;
+          }
+          return null;
+        }
+      }
+      return null;
+    };
+
+    if (this.isGroqConfigured()) {
+      for (const model of this.getGroqStructuredModels()) {
+        if (signal?.aborted) {
+          throw new Error("Structured AI call aborted by caller budget");
+        }
+        const ok = await attemptWithModel("groq", model);
+        if (ok) return ok;
+      }
+    }
+
+    if (this.isGeminiConfigured()) {
+      for (const model of this.getGeminiStructuredModels()) {
+        if (signal?.aborted) {
+          throw new Error("Structured AI call aborted by caller budget");
+        }
+        const ok = await attemptWithModel("gemini", model);
+        if (ok) return ok;
+      }
+    }
+
+    throw lastError;
   }
 }
 
