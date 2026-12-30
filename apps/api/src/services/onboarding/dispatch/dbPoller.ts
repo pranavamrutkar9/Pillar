@@ -8,6 +8,7 @@ import {
   sweepExpiredExhaustedJobs,
 } from './generationQueue.js';
 import { finalizeJob, FinalizeJobResult, GenerationResultPayload } from './finalize.js';
+import { runRetention } from '../retention.js';
 
 export type OnboardingJobHandler = (
   job: ClaimedOnboardingJob
@@ -26,6 +27,7 @@ export interface PollerTickResult {
 }
 
 const DEFAULT_INTERVAL_MS = 30_000;
+const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 const handlers = new Map<OnboardingJobKind, OnboardingJobHandler>();
 const defaultInstanceId = `poller_${process.pid}_${crypto.randomBytes(4).toString('hex')}`;
@@ -34,6 +36,28 @@ let pollTimer: NodeJS.Timeout | null = null;
 let tickInFlight = false;
 let started = false;
 let sigtermRegistered = false;
+let lastRetentionRunAt: number | null = null;
+
+async function maybeRunRetention(): Promise<void> {
+  const nowMs = Date.now();
+  if (lastRetentionRunAt !== null && nowMs - lastRetentionRunAt < RETENTION_INTERVAL_MS) {
+    return;
+  }
+  lastRetentionRunAt = nowMs;
+  try {
+    const res = await runRetention(new Date(nowMs));
+    if (
+      res.explorationEventsDeleted > 0 ||
+      res.archivedBriefsDeleted > 0 ||
+      res.archivedReportsDeleted > 0 ||
+      res.oldJobsDeleted > 0
+    ) {
+      console.log('[OnboardingRetention]', JSON.stringify(res));
+    }
+  } catch (err) {
+    console.error('[OnboardingRetention] Error (non-fatal):', err);
+  }
+}
 
 /**
  * Register a handler for a job kind. Phase 2a registers no handlers in production code.
@@ -74,6 +98,7 @@ export async function runPollerTick(
 
   tickInFlight = true;
   try {
+    await maybeRunRetention();
     const swept = await sweepExpiredExhaustedJobs(registeredKinds);
     const job = await claimDueJob(instanceId, registeredKinds);
     if (!job) {

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { OnboardingEntityType } from '@prisma/client';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { requireProjectMember } from '../middleware/projectAuth.js';
 import { onboardingService } from '../services/onboarding/onboarding.service.js';
@@ -14,6 +15,32 @@ router.use(requireAuth, requireProjectMember);
 const userIdQuerySchema = z.object({
   userId: z.string().trim().min(1).optional(),
 });
+
+const telemetryBodySchema = z
+  .object({
+    entityType: z.nativeEnum(OnboardingEntityType),
+    entityId: z.string().trim().min(1).max(120),
+  })
+  .strict();
+
+// In-memory rate limit: 60 telemetry events/min per user (single-instance).
+const TELEMETRY_WINDOW_MS = 60_000;
+const TELEMETRY_MAX_PER_MIN = 60;
+const telemetryRateBuckets = new Map<string, { count: number; windowStart: number }>();
+
+function checkTelemetryRateLimit(userId: string): boolean {
+  const now = Date.now();
+  const bucket = telemetryRateBuckets.get(userId);
+  if (!bucket || now - bucket.windowStart >= TELEMETRY_WINDOW_MS) {
+    telemetryRateBuckets.set(userId, { count: 1, windowStart: now });
+    return true;
+  }
+  if (bucket.count >= TELEMETRY_MAX_PER_MIN) {
+    return false;
+  }
+  bucket.count += 1;
+  return true;
+}
 
 router.get(
   '/brief',
@@ -124,6 +151,25 @@ router.post(
       usedFallback: result.usedFallback,
       evidenceHash: result.evidenceHash,
     });
+  })
+);
+
+router.post(
+  '/telemetry',
+  asyncHandler(async (req, res) => {
+    const projectId = req.params.projectId as string;
+    const userId = req.user!.id;
+
+    if (!checkTelemetryRateLimit(userId)) {
+      return res.status(429).json({
+        success: false,
+        error: { message: 'Telemetry rate limit exceeded.' },
+      });
+    }
+
+    const { entityType, entityId } = telemetryBodySchema.parse(req.body);
+    await onboardingService.recordTelemetry(projectId, userId, entityType, entityId);
+    return res.status(204).end();
   })
 );
 

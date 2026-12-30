@@ -1,5 +1,6 @@
 import {
   OnboardingArtifactStatus,
+  OnboardingEntityType,
   OnboardingJobKind,
   ProjectRole,
   WorkspaceRole,
@@ -740,5 +741,93 @@ export const onboardingService = {
         inFlightGotchaGenerations.delete(flightKey);
       }
     }
+  },
+
+  /**
+   * Records a daily view beacon for a member inside their first 7 days with onboardingEnabled.
+   * Silently no-ops (returns recorded: false, route responds 204) when ineligible.
+   * Throws NotFoundError (404) when entityId does not belong to :projectId.
+   */
+  async recordTelemetry(
+    projectId: string,
+    userId: string,
+    entityType: OnboardingEntityType,
+    entityId: string
+  ): Promise<{ recorded: boolean }> {
+    // Check eligibility strictly against PostgreSQL clock NOW()
+    const eligible = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT "id"
+      FROM "project_members"
+      WHERE "projectId" = ${projectId}
+        AND "userId" = ${userId}
+        AND "onboardingEnabled" = true
+        AND NOW() >= "joinedAt"
+        AND NOW() <= "joinedAt" + INTERVAL '7 days'
+      LIMIT 1
+    `;
+
+    if (eligible.length === 0) {
+      return { recorded: false };
+    }
+
+    // Validate entity belongs to this project for its declared type (else 404, no write)
+    let entityExists = false;
+    switch (entityType) {
+      case OnboardingEntityType.ISSUE:
+        entityExists = Boolean(
+          await prisma.issue.findFirst({ where: { id: entityId, projectId }, select: { id: true } })
+        );
+        break;
+      case OnboardingEntityType.ADR:
+        entityExists = Boolean(
+          await prisma.adr.findFirst({ where: { id: entityId, projectId }, select: { id: true } })
+        );
+        break;
+      case OnboardingEntityType.RFC:
+        entityExists = Boolean(
+          await prisma.rfc.findFirst({ where: { id: entityId, projectId }, select: { id: true } })
+        );
+        break;
+      case OnboardingEntityType.MODULE:
+        entityExists = Boolean(
+          await prisma.module.findFirst({ where: { id: entityId, projectId }, select: { id: true } })
+        );
+        break;
+    }
+
+    if (!entityExists) {
+      throw createHttpError('NotFoundError', 'Entity not found in this project');
+    }
+
+    // Upsert once per UTC day with viewCount capped at 20
+    const rowId = `oee_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    await prisma.$executeRaw`
+      INSERT INTO "onboarding_exploration_events" (
+        "id",
+        "projectId",
+        "userId",
+        "entityType",
+        "entityId",
+        "viewDate",
+        "viewCount",
+        "firstAt",
+        "lastAt"
+      ) VALUES (
+        ${rowId},
+        ${projectId},
+        ${userId},
+        CAST(${entityType} AS "OnboardingEntityType"),
+        ${entityId},
+        (NOW() AT TIME ZONE 'UTC')::date,
+        1,
+        NOW(),
+        NOW()
+      )
+      ON CONFLICT ("projectId", "userId", "entityType", "entityId", "viewDate") DO UPDATE SET
+        "viewCount" = LEAST("onboarding_exploration_events"."viewCount" + 1, 20),
+        "lastAt" = NOW()
+    `;
+
+    return { recorded: true };
   },
 };

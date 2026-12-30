@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "../../../../../../lib/auth";
 import { getIssueBySequenceIdAction } from "../../../../../../actions/issueActions";
@@ -10,9 +11,43 @@ import IssueDetail from "../../../../../../components/IssueDetail";
 import CommentThread from "../../../../../../components/CommentThread";
 import ActivityLog from "../../../../../../components/ActivityLog";
 import IssueContextSidebar from "../../../../../../components/onboarding/IssueContextSidebar";
+import ExplorationBeacon from "../../../../../../components/onboarding/ExplorationBeacon";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
+
+async function IssueContextSidebarLoader({
+  projectId,
+  issueId,
+}: {
+  projectId: string;
+  issueId: string;
+}) {
+  const contextResult = await getIssueContext(projectId, issueId).catch(() => null);
+  if (!contextResult || !contextResult.success) return null;
+  return (
+    <IssueContextSidebar
+      projectId={projectId}
+      issueId={issueId}
+      initialContext={contextResult.data}
+    />
+  );
+}
+
+function IssueContextSidebarFallback() {
+  return (
+    <div
+      aria-busy="true"
+      aria-label="Loading issue context"
+      className="rounded-xl border border-border bg-card p-4 space-y-3 animate-pulse"
+    >
+      <div className="h-3 w-28 rounded bg-muted" />
+      <div className="h-10 rounded-lg bg-muted/60" />
+      <div className="h-3 w-24 rounded bg-muted" />
+      <div className="h-8 rounded-lg bg-muted/60" />
+    </div>
+  );
+}
 
 export default async function IssueDetailPage({
   params,
@@ -34,18 +69,17 @@ export default async function IssueDetailPage({
   const issue = await getIssueBySequenceIdAction(projectId, sequenceId);
   if (!issue) notFound();
 
-  const [comments, contextResult] = await Promise.all([
-    getCommentsAction(issue.id),
-    !isViewer
-      ? getIssueContext(projectId, issue.id).catch(() => null)
-      : Promise.resolve(null),
-  ]);
-
-  const initialContext =
-    contextResult && contextResult.success ? contextResult.data : null;
+  const comments = await getCommentsAction(issue.id);
 
   return (
     <div className="space-y-5 pb-10 min-w-0">
+      {!isViewer && (
+        <ExplorationBeacon
+          projectId={projectId}
+          entityType="ISSUE"
+          entityId={issue.id}
+        />
+      )}
       <div>
         <Link
           href={`/projects/${encodeURIComponent(projectId)}/issues`}
@@ -57,13 +91,11 @@ export default async function IssueDetailPage({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start min-w-0">
-        {initialContext && (
+        {!isViewer && (
           <div className="order-first lg:order-none lg:col-start-3 lg:row-start-1 lg:sticky lg:top-4 space-y-5 min-w-0">
-            <IssueContextSidebar
-              projectId={projectId}
-              issueId={issue.id}
-              initialContext={initialContext}
-            />
+            <Suspense fallback={<IssueContextSidebarFallback />}>
+              <IssueContextSidebarLoader projectId={projectId} issueId={issue.id} />
+            </Suspense>
             <div className="hidden lg:block">
               <ActivityLog
                 activities={issue.activities || []}
@@ -78,7 +110,7 @@ export default async function IssueDetailPage({
           <CommentThread issueId={issue.id} projectId={projectId} comments={comments} />
         </div>
 
-        <div className={initialContext ? "lg:hidden min-w-0" : "min-w-0"}>
+        <div className={!isViewer ? "lg:hidden min-w-0" : "min-w-0"}>
           <ActivityLog
             activities={issue.activities || []}
             statuses={project.issueStatuses || []}

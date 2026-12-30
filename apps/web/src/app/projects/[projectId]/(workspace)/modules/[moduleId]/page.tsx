@@ -6,6 +6,7 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "../../../../../../lib/auth";
 import { ProjectStoreProvider } from "../../../../../../components/ProjectStore";
 import ClientModuleDetailPage from "../../../../../../components/ClientModuleDetailPage";
+import ExplorationBeacon from "../../../../../../components/onboarding/ExplorationBeacon";
 import {
   resolveSettingsPermissions,
   type SettingsProjectContext,
@@ -91,6 +92,13 @@ export default async function ModuleDetailPage(props: {
       isViewer={!canManage}
       scopedModuleId={mod.id}
     >
+      {!isViewer && session?.user && (
+        <ExplorationBeacon
+          projectId={projectId}
+          entityType="MODULE"
+          entityId={mod.id}
+        />
+      )}
       <ClientModuleDetailPage
         initialModule={mod}
         cycles={cycles}

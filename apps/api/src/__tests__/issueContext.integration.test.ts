@@ -728,6 +728,50 @@ describe('Phase 3 — Context Injector, AI switch, states, and security (real DB
     }
     expect(neverCalledProvider.callStructured).not.toHaveBeenCalled();
 
+    // Seed a real cached AI summary on linkedIssueId BEFORE flipping aiAssistEnabled = false
+    await prisma.issueContextCache.upsert({
+      where: { issueId: linkedIssueId },
+      create: {
+        issueId: linkedIssueId,
+        projectId,
+        evidenceHash: 'cached-ai-hash',
+        content: {
+          schemaVersion: 1,
+          items: [
+            {
+              sourceId: `comment:${firstCommentId}`,
+              sourceType: 'ISSUE_COMMENT',
+              sourceLabel: 'Comment on #1',
+              href: `/projects/${projectId}/issues/1`,
+              title: 'SECRET_CACHED_AI_ITEM',
+              detail: 'Must NOT be returned when DISABLED.',
+              severity: 'HIGH',
+            },
+          ],
+        },
+        generationModel: 'groq:mock',
+        usedFallback: false,
+        generatedAt: new Date(),
+      },
+      update: {
+        content: {
+          schemaVersion: 1,
+          items: [
+            {
+              sourceId: `comment:${firstCommentId}`,
+              sourceType: 'ISSUE_COMMENT',
+              sourceLabel: 'Comment on #1',
+              href: `/projects/${projectId}/issues/1`,
+              title: 'SECRET_CACHED_AI_ITEM',
+              detail: 'Must NOT be returned when DISABLED.',
+              severity: 'HIGH',
+            },
+          ],
+        },
+        usedFallback: false,
+      },
+    });
+
     // Admin toggles aiAssistEnabled = false via PATCH /ai-settings
     const rDisable = await apiReq(
       'PATCH',
@@ -744,6 +788,8 @@ describe('Phase 3 — Context Injector, AI switch, states, and security (real DB
       { Authorization: `Bearer ${memberViewer.token}` }
     );
     expect(rDisabledGet.json.data.gotchas.state).toBe('DISABLED');
+    expect(rDisabledGet.json.data.gotchas.items).toBeUndefined();
+    expect(JSON.stringify(rDisabledGet.json)).not.toContain('SECRET_CACHED_AI_ITEM');
     expect(rDisabledGet.json.data.gotchas.evidencePreview.length).toBeGreaterThan(0);
 
     // Clear cache row so refresh runs instead of 429

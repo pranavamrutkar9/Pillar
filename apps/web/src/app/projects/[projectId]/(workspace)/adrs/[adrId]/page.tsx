@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "../../../../../../lib/auth";
 import ClientAdrDetail from "../../../../../../components/ClientAdrDetail";
+import ExplorationBeacon from "../../../../../../components/onboarding/ExplorationBeacon";
 import {
   AdrDetailRecord,
   AdrProjectContext,
@@ -63,11 +64,20 @@ export default async function AdrDetailPage(props: {
   const canManage = canUserManageAdrs(project, session?.user, isViewer);
 
   return (
-    <ClientAdrDetail
-      project={project}
-      adr={adrResult.data}
-      allAdrs={allAdrsResult.ok && allAdrsResult.data ? allAdrsResult.data : []}
-      canManage={canManage}
-    />
+    <>
+      {!isViewer && session?.user && (
+        <ExplorationBeacon
+          projectId={projectId}
+          entityType="ADR"
+          entityId={adrResult.data.id}
+        />
+      )}
+      <ClientAdrDetail
+        project={project}
+        adr={adrResult.data}
+        allAdrs={allAdrsResult.ok && allAdrsResult.data ? allAdrsResult.data : []}
+        canManage={canManage}
+      />
+    </>
   );
 }

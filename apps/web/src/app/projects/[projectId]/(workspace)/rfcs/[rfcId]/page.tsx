@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "../../../../../../lib/auth";
 import ClientRfcDetail from "../../../../../../components/ClientRfcDetail";
+import ExplorationBeacon from "../../../../../../components/onboarding/ExplorationBeacon";
 import {
   canUserManageRfcs,
   RfcDetailRecord,
@@ -62,11 +63,20 @@ export default async function RfcDetailPage(props: {
   const canManage = canUserManageRfcs(project, session?.user, isViewer);
 
   return (
-    <ClientRfcDetail
-      project={project}
-      rfc={rfcResult.data}
-      canManage={canManage}
-      currentUserId={session?.user?.id || null}
-    />
+    <>
+      {!isViewer && session?.user && (
+        <ExplorationBeacon
+          projectId={projectId}
+          entityType="RFC"
+          entityId={rfcResult.data.id}
+        />
+      )}
+      <ClientRfcDetail
+        project={project}
+        rfc={rfcResult.data}
+        canManage={canManage}
+        currentUserId={session?.user?.id || null}
+      />
+    </>
   );
 }

@@ -43,13 +43,30 @@ export default async function OnboardingPage(props: {
     );
   }
 
-  const hasProjectMemberRow = Boolean(
-    Array.isArray(project.members) &&
-      project.members.some(
-        (m: { userId?: string; user?: { email?: string | null } }) =>
+  const currentProjectMember = Array.isArray(project.members)
+    ? project.members.find(
+        (m: {
+          userId?: string;
+          onboardingEnabled?: boolean;
+          joinedAt?: string;
+          user?: { email?: string | null };
+        }) =>
           (session.user?.id && m.userId === session.user.id) ||
           (session.user?.email && m.user?.email === session.user.email)
       )
+    : undefined;
+
+  const hasProjectMemberRow = Boolean(currentProjectMember);
+  const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+  const joinedAtMs = currentProjectMember?.joinedAt
+    ? new Date(currentProjectMember.joinedAt).getTime()
+    : NaN;
+  const showTelemetryNotice = Boolean(
+    !userId &&
+      currentProjectMember?.onboardingEnabled === true &&
+      Number.isFinite(joinedAtMs) &&
+      Date.now() >= joinedAtMs &&
+      Date.now() <= joinedAtMs + SEVEN_DAYS_MS
   );
 
   return (
@@ -59,6 +76,7 @@ export default async function OnboardingPage(props: {
       initialBrief={briefResult.success ? briefResult.data.brief : null}
       targetUserId={userId}
       isProjectMember={hasProjectMemberRow}
+      showTelemetryNotice={showTelemetryNotice}
     />
   );
 }

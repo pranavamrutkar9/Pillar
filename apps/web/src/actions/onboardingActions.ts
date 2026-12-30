@@ -351,3 +351,24 @@ export async function refreshIssueGotchas(
     return { success: false, error: "Unable to reach the server.", status: 503 };
   }
 }
+
+export type OnboardingEntityType = "ISSUE" | "ADR" | "RFC" | "MODULE";
+
+export async function recordExplorationView(
+  projectId: string,
+  entityType: OnboardingEntityType,
+  entityId: string
+): Promise<void> {
+  try {
+    await fetch(
+      `${getApiUrl()}/api/projects/${encodeURIComponent(projectId)}/onboarding/telemetry`,
+      {
+        method: "POST",
+        headers: await getAuthHeaders(),
+        body: JSON.stringify({ entityType, entityId }),
+      }
+    );
+  } catch {
+    // Telemetry is fire-and-forget; swallow network errors.
+  }
+}

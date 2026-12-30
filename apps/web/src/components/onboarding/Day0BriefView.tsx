@@ -32,6 +32,7 @@ interface Day0BriefViewProps {
   initialBrief: BriefDto | null;
   targetUserId?: string;
   isProjectMember?: boolean;
+  showTelemetryNotice?: boolean;
 }
 
 const POLL_INTERVAL_MS = 5_000;
@@ -61,6 +62,7 @@ export default function Day0BriefView({
   initialBrief,
   targetUserId,
   isProjectMember = true,
+  showTelemetryNotice = false,
 }: Day0BriefViewProps) {
   const router = useRouter();
   const [brief, setBrief] = useState<BriefDto | null>(initialBrief);
@@ -238,6 +240,18 @@ export default function Day0BriefView({
           </button>
         ) : null}
       </div>
+
+      {/* 7-day Telemetry Privacy Notice */}
+      {showTelemetryNotice && (
+        <div
+          role="note"
+          className="px-3.5 py-2.5 rounded-xl border border-primary/20 bg-primary/5 text-xs text-foreground/90 leading-relaxed break-words"
+        >
+          For your first 7 days, Pillar records which issues, ADRs, RFCs and modules you open
+          (once per day). Your lead and project admins see only a summary of coverage and gaps,
+          never a list of what you opened. Records are deleted after 90 days.
+        </div>
+      )}
 
       {/* Feedback Banner */}
       {feedback && (
