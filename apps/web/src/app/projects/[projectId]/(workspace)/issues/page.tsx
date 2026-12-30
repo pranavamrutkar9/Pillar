@@ -2,6 +2,8 @@ import { getIssuesAction } from "../../../../../actions/issueActions";
 import { getProjectByIdAction } from "../../../../../actions/projectActions";
 import { getCyclesAction } from "../../../../../actions/cycleActions";
 import { getModulesAction } from "../../../../../actions/moduleActions";
+import { getBrief } from "../../../../../actions/onboardingActions";
+import Day0BriefBanner from "../../../../../components/onboarding/Day0BriefBanner";
 import { notFound } from "next/navigation";
 import { cookies } from "next/headers";
 import { ProjectStoreProvider } from "../../../../../components/ProjectStore";
@@ -25,8 +27,19 @@ export default async function IssuesPage(props: { params: Promise<{ projectId: s
   
   const isViewer = !!viewerToken && !session?.user;
 
+  const briefResult = !isViewer && session?.user
+    ? await getBrief(projectId).catch(() => null)
+    : null;
+  const showDay0Banner = Boolean(
+    briefResult &&
+      briefResult.success &&
+      briefResult.data.brief?.status === "READY" &&
+      !briefResult.data.brief.dismissedAt
+  );
+
   return (
     <div className="w-full h-full flex flex-col flex-1 min-h-0">
+      {showDay0Banner && <Day0BriefBanner projectId={projectId} />}
       <ProjectStoreProvider project={project} initialIssues={issues} currentUser={session?.user} isViewer={isViewer}>
         <ClientIssuesPage 
           cycles={cycles} 

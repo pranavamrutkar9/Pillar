@@ -29,13 +29,13 @@ export const DAY0_DAILY_LLM_CAP = 10;
 export const DAY0_OVERALL_BUDGET_MS = 60_000;
 
 export const day0AiOutputSchema = z.object({
-  overviewSummary: z.string().nullable().optional(),
-  whyItExists: z.array(z.string()).max(4).optional(),
+  overviewSummary: z.string().max(300).nullable().optional(),
+  whyItExists: z.array(z.string().max(300)).max(5).optional(),
   topDecisions: z
     .array(
       z.object({
-        adrId: z.string(),
-        impactSummary: z.string(),
+        adrId: z.string().max(120),
+        impactSummary: z.string().max(300),
       })
     )
     .max(5)
@@ -43,22 +43,22 @@ export const day0AiOutputSchema = z.object({
   whoToTalkTo: z
     .array(
       z.object({
-        userId: z.string(),
-        suggestedTopic: z.string(),
+        userId: z.string().max(120),
+        suggestedTopic: z.string().max(300),
       })
     )
-    .max(4)
+    .max(5)
     .optional(),
-  healthSummary: z.string().nullable().optional(),
+  healthSummary: z.string().max(300).nullable().optional(),
   starterIssues: z
     .array(
       z.object({
-        issueId: z.string(),
-        whySafe: z.string(),
-        whatYouWillLearn: z.string(),
+        issueId: z.string().max(120),
+        whySafe: z.string().max(300),
+        whatYouWillLearn: z.string().max(300),
       })
     )
-    .max(3)
+    .max(5)
     .optional(),
 });
 
@@ -227,7 +227,7 @@ export function buildDay0PromptPayload(context: Day0Context): {
       role: c.role,
       ownsAssignedModule: c.ownsAssignedModule,
       recentContributionCount: c.recentContributionCount,
-      reasons: c.reasons,
+      reasons: c.reasons.map((r) => san(r, 120)),
     })),
     currentStateCounts: context.currentState.counts,
     currentStateSummaries: {
@@ -286,7 +286,7 @@ export function hydrateDay0Content(
       href: buildAdrHref(context.project.id, candidate.id),
       relevanceReason: candidate.relevanceReason,
       impactSummary:
-        cleanLanguageText(item.impactSummary, 350) ??
+        cleanLanguageText(item.impactSummary, 300) ??
         cleanLanguageText(candidate.decision, 240) ??
         'Review this accepted decision for context.',
     }),
@@ -341,10 +341,10 @@ export function hydrateDay0Content(
       description: context.project.description,
       techStack: context.project.techStack,
       showcaseSummary: context.project.showcaseSummary,
-      summary: cleanLanguageText(ai.overviewSummary, 500) ?? fallback.projectOverview.summary,
+      summary: cleanLanguageText(ai.overviewSummary, 300) ?? fallback.projectOverview.summary,
       whyItExists:
         ai.whyItExists && ai.whyItExists.length > 0
-          ? cleanLanguageList(ai.whyItExists, 4, 260)
+          ? cleanLanguageList(ai.whyItExists, 5, 300)
           : fallback.projectOverview.whyItExists,
     },
     // Always preserve deterministic candidates if AI omitted them
@@ -352,7 +352,7 @@ export function hydrateDay0Content(
     whoToTalkTo: hydratedContributors.length > 0 ? hydratedContributors : fallback.whoToTalkTo,
     currentState: {
       healthSummary:
-        cleanLanguageText(ai.healthSummary, 350) ?? fallback.currentState.healthSummary,
+        cleanLanguageText(ai.healthSummary, 300) ?? fallback.currentState.healthSummary,
       blocked: context.currentState.blocked,
       urgentBugs: context.currentState.urgentBugs,
       stale: context.currentState.stale,

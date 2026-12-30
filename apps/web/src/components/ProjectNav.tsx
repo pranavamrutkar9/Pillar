@@ -7,6 +7,7 @@ import {
   Repeat, 
   Layers, 
   BookOpen, 
+  Compass,
   FileText, 
   Settings,
   GitPullRequest
@@ -29,6 +30,7 @@ export default function ProjectNav({ projectId, isViewer }: ProjectNavProps) {
   ];
 
   if (!isViewer) {
+    navItems.push({ label: "Onboarding", href: `/projects/${projectId}/onboarding`, icon: Compass });
     navItems.push({ label: "Settings", href: `/projects/${projectId}/settings`, icon: Settings });
   }
 

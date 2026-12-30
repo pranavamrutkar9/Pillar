@@ -1,0 +1,467 @@
+import {
+  OnboardingArtifactStatus,
+  OnboardingJobKind,
+  ProjectRole,
+  WorkspaceRole,
+} from '@prisma/client';
+import { prisma } from '../../db/client.js';
+import { lockIssueRow, lockProjectRow } from '../../lib/dbLocks.js';
+import { issueService } from '../issue.service.js';
+import {
+  cancelJobsFor,
+  enqueueJob,
+  redactAndTruncateError,
+} from './dispatch/generationQueue.js';
+
+export const BRIEF_GENERATE_COOLDOWN_SECONDS = 60;
+
+export interface BriefDto {
+  status: OnboardingArtifactStatus;
+  version: number;
+  usedFallback: boolean;
+  generatedAt: string | null;
+  dismissedAt: string | null;
+  error: string | null;
+  content: unknown | null;
+  assignedModuleId: string | null;
+}
+
+export type GenerateBriefResult =
+  | { ok: true; brief: BriefDto }
+  | { ok: false; status: 429; retryAfterSeconds: number; message: string };
+
+export type ClaimIssueResult =
+  | {
+      ok: true;
+      claimed: boolean;
+      alreadyAssignedToYou: boolean;
+      issue: {
+        id: string;
+        projectId: string;
+        assigneeId: string | null;
+      };
+    }
+  | {
+      ok: false;
+      code: 'ISSUE_UNAVAILABLE';
+      reason: 'ALREADY_ASSIGNED' | 'BLOCKED' | 'DONE';
+      message: string;
+    };
+
+function createHttpError(name: string, message: string): Error {
+  return Object.assign(new Error(message), { name });
+}
+
+function toBriefDto(brief: {
+  status: OnboardingArtifactStatus;
+  version: number;
+  usedFallback: boolean;
+  generatedAt: Date | null;
+  dismissedAt: Date | null;
+  error: string | null;
+  content: unknown;
+  assignedModuleId: string | null;
+}): BriefDto {
+  return {
+    status: brief.status,
+    version: brief.version,
+    usedFallback: brief.usedFallback,
+    generatedAt: brief.generatedAt ? brief.generatedAt.toISOString() : null,
+    dismissedAt: brief.dismissedAt ? brief.dismissedAt.toISOString() : null,
+    error: brief.error ? redactAndTruncateError(brief.error) : null,
+    content: brief.status === OnboardingArtifactStatus.READY ? brief.content : null,
+    assignedModuleId: brief.assignedModuleId,
+  };
+}
+
+/**
+ * Matches requireProjectAdmin semantics: effective admin if
+ * ProjectMember.role === ADMIN OR WorkspaceMember.role === ADMIN.
+ */
+async function isEffectiveProjectAdmin(
+  projectId: string,
+  userId: string
+): Promise<boolean> {
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: {
+      members: {
+        where: { userId },
+        select: { role: true },
+      },
+      workspace: {
+        select: {
+          members: {
+            where: { userId },
+            select: { role: true },
+          },
+        },
+      },
+    },
+  });
+
+  if (!project) {
+    throw createHttpError('NotFoundError', 'Project not found');
+  }
+
+  return (
+    project.members[0]?.role === ProjectRole.ADMIN ||
+    project.workspace.members[0]?.role === WorkspaceRole.ADMIN
+  );
+}
+
+export const onboardingService = {
+  async getBrief(
+    projectId: string,
+    requesterId: string,
+    requestedUserId?: string
+  ): Promise<{ brief: BriefDto | null }> {
+    const targetUserId = requestedUserId || requesterId;
+
+    if (targetUserId !== requesterId) {
+      const [isAdmin, targetMember] = await Promise.all([
+        isEffectiveProjectAdmin(projectId, requesterId),
+        prisma.projectMember.findUnique({
+          where: {
+            projectId_userId: { projectId, userId: targetUserId },
+          },
+          select: { leadId: true },
+        }),
+      ]);
+
+      const isExplicitLead = Boolean(
+        targetMember && targetMember.leadId === requesterId
+      );
+
+      if (!isAdmin && !isExplicitLead) {
+        throw createHttpError(
+          'ForbiddenError',
+          'You do not have permission to view this member brief'
+        );
+      }
+    }
+
+    const brief = await prisma.onboardingBrief.findUnique({
+      where: {
+        projectId_userId: { projectId, userId: targetUserId },
+      },
+      select: {
+        status: true,
+        version: true,
+        usedFallback: true,
+        generatedAt: true,
+        dismissedAt: true,
+        error: true,
+        content: true,
+        assignedModuleId: true,
+      },
+    });
+
+    if (!brief || brief.status === OnboardingArtifactStatus.ARCHIVED) {
+      return { brief: null };
+    }
+
+    return { brief: toBriefDto(brief) };
+  },
+
+  async generateBrief(
+    projectId: string,
+    requesterId: string,
+    requestedUserId?: string
+  ): Promise<GenerateBriefResult> {
+    const targetUserId = requestedUserId || requesterId;
+
+    if (targetUserId !== requesterId) {
+      const isAdmin = await isEffectiveProjectAdmin(projectId, requesterId);
+      if (!isAdmin) {
+        throw createHttpError(
+          'ForbiddenError',
+          'Only project admins can regenerate another member brief'
+        );
+      }
+    }
+
+    return prisma.$transaction(
+      async (tx) => {
+        await lockProjectRow(tx, projectId);
+
+        const member = await tx.projectMember.findUnique({
+          where: {
+            projectId_userId: { projectId, userId: targetUserId },
+          },
+          select: {
+            joinedAt: true,
+            assignedModuleId: true,
+            onboardingEnabled: true,
+          },
+        });
+
+        if (!member || !member.onboardingEnabled) {
+          throw createHttpError(
+            'ConflictError',
+            'Member must belong to this project with onboarding enabled'
+          );
+        }
+
+        // Enforce 60s cooldown using PostgreSQL clock (immune to app/DB clock skew)
+        const latestJobRows = await tx.$queryRaw<
+          Array<{ id: string; ageSeconds: number }>
+        >`
+          SELECT
+            "id",
+            EXTRACT(EPOCH FROM (NOW() - "createdAt"))::double precision AS "ageSeconds"
+          FROM "onboarding_generation_jobs"
+          WHERE "projectId" = ${projectId}
+            AND "userId" = ${targetUserId}
+            AND "kind" = 'DAY0_BRIEF'
+          ORDER BY "createdAt" DESC
+          LIMIT 1
+        `;
+
+        if (latestJobRows.length > 0) {
+          const ageSeconds = Number(latestJobRows[0].ageSeconds);
+          if (ageSeconds < BRIEF_GENERATE_COOLDOWN_SECONDS) {
+            const retryAfterSeconds = Math.max(
+              1,
+              Math.ceil(BRIEF_GENERATE_COOLDOWN_SECONDS - ageSeconds)
+            );
+            return {
+              ok: false as const,
+              status: 429 as const,
+              retryAfterSeconds,
+              message: `Please wait ${retryAfterSeconds}s before regenerating this brief.`,
+            };
+          }
+        }
+
+        await cancelJobsFor(tx, projectId, targetUserId);
+
+        const existingBrief = await tx.onboardingBrief.findUnique({
+          where: {
+            projectId_userId: { projectId, userId: targetUserId },
+          },
+          select: {
+            id: true,
+            version: true,
+          },
+        });
+
+        // DO NOT null existing content on regenerate so UI can keep showing it while PENDING
+        const brief = existingBrief
+          ? await tx.onboardingBrief.update({
+              where: { id: existingBrief.id },
+              data: {
+                assignedModuleId: member.assignedModuleId,
+                memberJoinedAt: member.joinedAt,
+                status: OnboardingArtifactStatus.PENDING,
+                error: null,
+                version: existingBrief.version + 1,
+                archivedAt: null,
+              },
+              select: {
+                status: true,
+                version: true,
+                usedFallback: true,
+                generatedAt: true,
+                dismissedAt: true,
+                error: true,
+                content: true,
+                assignedModuleId: true,
+              },
+            })
+          : await tx.onboardingBrief.create({
+              data: {
+                projectId,
+                userId: targetUserId,
+                assignedModuleId: member.assignedModuleId,
+                memberJoinedAt: member.joinedAt,
+                status: OnboardingArtifactStatus.PENDING,
+                version: 1,
+              },
+              select: {
+                status: true,
+                version: true,
+                usedFallback: true,
+                generatedAt: true,
+                dismissedAt: true,
+                error: true,
+                content: true,
+                assignedModuleId: true,
+              },
+            });
+
+        await enqueueJob(tx, {
+          projectId,
+          userId: targetUserId,
+          kind: OnboardingJobKind.DAY0_BRIEF,
+          version: brief.version,
+          memberJoinedAt: member.joinedAt,
+        });
+
+        return { ok: true as const, brief: toBriefDto(brief) };
+      },
+      { maxWait: 10000, timeout: 30000 }
+    );
+  },
+
+  async dismissBrief(projectId: string, callerId: string): Promise<{ dismissedAt: string }> {
+    const existing = await prisma.onboardingBrief.findUnique({
+      where: {
+        projectId_userId: { projectId, userId: callerId },
+      },
+      select: {
+        id: true,
+        status: true,
+      },
+    });
+
+    if (!existing || existing.status === OnboardingArtifactStatus.ARCHIVED) {
+      throw createHttpError('NotFoundError', 'Onboarding brief not found');
+    }
+
+    const updated = await prisma.onboardingBrief.update({
+      where: { id: existing.id },
+      data: { dismissedAt: new Date() },
+      select: { dismissedAt: true },
+    });
+
+    return { dismissedAt: updated.dismissedAt!.toISOString() };
+  },
+
+  /**
+   * Claims a starter issue for the caller.
+   * - Locks ONLY the issue row via lockIssueRow(tx, issueId) — never the project row.
+   * - Cross-project or missing issue returns 404 (never 409) to avoid leaking existence.
+   * - Already assigned to caller is idempotent 200.
+   * - Reuses issueService.assignIssueInTx + emitIssueUpdatedEvent.
+   */
+  async claimIssue(
+    projectId: string,
+    issueId: string,
+    callerId: string
+  ): Promise<ClaimIssueResult> {
+    const txOutcome = await prisma.$transaction(
+      async (tx) => {
+        await lockIssueRow(tx, issueId);
+
+        const issue = await tx.issue.findUnique({
+          where: { id: issueId },
+          select: {
+            id: true,
+            projectId: true,
+            assigneeId: true,
+            cycleId: true,
+            estimate: true,
+            status: { select: { isDone: true } },
+            relations: {
+              where: { relationType: 'BLOCKED_BY' },
+              select: {
+                relatedIssue: {
+                  select: {
+                    status: { select: { isDone: true } },
+                  },
+                },
+              },
+            },
+          },
+        });
+
+        if (!issue || issue.projectId !== projectId) {
+          throw createHttpError('NotFoundError', 'Issue not found');
+        }
+
+        if (issue.assigneeId === callerId) {
+          return {
+            ok: true as const,
+            claimed: true,
+            alreadyAssignedToYou: true,
+            issue: {
+              id: issue.id,
+              projectId: issue.projectId,
+              assigneeId: issue.assigneeId,
+            },
+            activityId: undefined as string | undefined,
+            cycleId: issue.cycleId,
+            estimate: issue.estimate,
+          };
+        }
+
+        if (issue.status.isDone) {
+          return {
+            ok: false as const,
+            code: 'ISSUE_UNAVAILABLE' as const,
+            reason: 'DONE' as const,
+            message: 'This issue is already completed.',
+          };
+        }
+
+        const hasOpenBlocker = issue.relations.some(
+          (rel) => !rel.relatedIssue.status.isDone
+        );
+        if (hasOpenBlocker) {
+          return {
+            ok: false as const,
+            code: 'ISSUE_UNAVAILABLE' as const,
+            reason: 'BLOCKED' as const,
+            message: 'This issue is currently blocked by an open dependency.',
+          };
+        }
+
+        if (issue.assigneeId !== null) {
+          return {
+            ok: false as const,
+            code: 'ISSUE_UNAVAILABLE' as const,
+            reason: 'ALREADY_ASSIGNED' as const,
+            message: 'This issue has already been assigned to another teammate.',
+          };
+        }
+
+        const assigned = await issueService.assignIssueInTx(
+          tx,
+          issue,
+          callerId,
+          callerId
+        );
+
+        return {
+          ok: true as const,
+          claimed: true,
+          alreadyAssignedToYou: false,
+          issue: {
+            id: assigned.newIssue.id,
+            projectId: assigned.newIssue.projectId,
+            assigneeId: assigned.newIssue.assigneeId,
+          },
+          activityId: assigned.activityId,
+          cycleId: assigned.newIssue.cycleId,
+          estimate: assigned.newIssue.estimate,
+        };
+      },
+      { maxWait: 10000, timeout: 20000 }
+    );
+
+    if (!txOutcome.ok) {
+      return txOutcome;
+    }
+
+    if (!txOutcome.alreadyAssignedToYou && txOutcome.activityId) {
+      try {
+        await issueService.emitIssueUpdatedEvent(projectId, issueId, callerId, {
+          activityId: txOutcome.activityId,
+          changes: { assigneeId: callerId },
+          cycleId: txOutcome.cycleId,
+          estimate: txOutcome.estimate,
+        });
+      } catch (err) {
+        console.error('[onboardingService.claimIssue] Failed to emit issue.updated:', err);
+      }
+    }
+
+    return {
+      ok: true,
+      claimed: txOutcome.claimed,
+      alreadyAssignedToYou: txOutcome.alreadyAssignedToYou,
+      issue: txOutcome.issue,
+    };
+  },
+};

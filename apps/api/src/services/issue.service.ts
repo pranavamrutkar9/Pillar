@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../db/client.js";
 import { assertCycleAssignable } from "../lib/cycleGuard.js";
 import { CreateIssueInput, UpdateIssueInput } from "../validators/issue.schema.js";
@@ -5,6 +6,68 @@ import { activityService } from "./activity.service.js";
 import { eventService } from "./event.service.js";
 
 export const issueService = {
+  /**
+   * Shared in-transaction assignment writer so self-claim and updateIssue reuse
+   * the exact same activity-row and event-emission shape.
+   */
+  async assignIssueInTx(
+    tx: Prisma.TransactionClient,
+    oldIssue: {
+      id: string;
+      projectId: string;
+      assigneeId: string | null;
+      cycleId: string | null;
+      estimate: number | null;
+    },
+    actorId: string,
+    assigneeId: string | null
+  ) {
+    const newIssue = await tx.issue.update({
+      where: { id: oldIssue.id },
+      data: { assigneeId },
+    });
+
+    if (oldIssue.assigneeId === assigneeId) {
+      return { newIssue, activityId: undefined as string | undefined, changed: false };
+    }
+
+    const activity = await tx.issueActivity.create({
+      data: activityService.createActivityPayload(
+        oldIssue.id,
+        actorId,
+        'updated',
+        { assigneeId: oldIssue.assigneeId },
+        { assigneeId }
+      ),
+    });
+
+    return { newIssue, activityId: activity.id, changed: true };
+  },
+
+  async emitIssueUpdatedEvent(
+    projectId: string,
+    issueId: string,
+    actorId: string,
+    payload: {
+      activityId?: string;
+      changes: Record<string, unknown>;
+      cycleId: string | null;
+      estimate: number | null;
+    }
+  ) {
+    await eventService.emit(
+      'issue.updated',
+      {
+        issueId,
+        activityId: payload.activityId,
+        changes: payload.changes,
+        cycleId: payload.cycleId,
+        estimate: payload.estimate,
+      },
+      { projectId, actorId }
+    );
+  },
+
   async createIssue(projectId: string, creatorId: string, data: CreateIssueInput) {
     const issue = await prisma.$transaction(async (tx) => {
       if (data.cycleId) {
@@ -147,13 +210,12 @@ export const issueService = {
       
       const projectId = result.newIssue.projectId;
 
-      await eventService.emit('issue.updated', { 
-        issueId, 
+      await this.emitIssueUpdatedEvent(projectId, issueId, actorId, {
         activityId: result.activityId,
         changes: changedValues,
         cycleId: result.newIssue.cycleId,
-        estimate: result.newIssue.estimate
-      }, { projectId, actorId });
+        estimate: result.newIssue.estimate,
+      });
 
       // Cycle added/removed tracking
       const oldCycleId = result.oldIssue.cycleId;

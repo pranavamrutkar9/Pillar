@@ -92,6 +92,8 @@ export default function NotificationCenter({ sessionToken }: { sessionToken?: st
 
     if (n.type === 'PROJECT_MILESTONE_SHIPPED' && n.metadata?.showcaseSlug) {
       router.push(`/projects/${encodeURIComponent(n.metadata.showcaseSlug)}`);
+    } else if (n.type === 'ONBOARDING_BRIEF_READY' && n.metadata?.projectId) {
+      router.push(`/projects/${encodeURIComponent(n.metadata.projectId)}/onboarding`);
     } else if (n.metadata?.projectId && n.metadata?.issueId) {
       router.push(`/projects/${n.metadata.projectId}/issues?issueId=${n.metadata.issueId}`);
     } else if (n.metadata?.projectId) {

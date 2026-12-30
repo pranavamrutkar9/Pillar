@@ -6,3 +6,10 @@ export async function lockProjectRow(
 ): Promise<void> {
   await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId} FOR UPDATE`;
 }
+
+export async function lockIssueRow(
+  tx: Prisma.TransactionClient,
+  issueId: string
+): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM issues WHERE id = ${issueId} FOR UPDATE`;
+}

@@ -9,7 +9,10 @@ export interface SecretRedactionResult {
  *
  * Delimiters are required so ordinary technical identifiers like
  * `request_timeout_exceeded`, `response_format_invalid`, `resource_exhausted`,
- * and `skeleton_loader_component` are NOT falsely redacted.
+ * `skeleton_loader_component`, and `re_render_cycle` are NOT falsely redacted.
+ *
+ * Note: regex redaction is best-effort and cannot guarantee 100% removal of
+ * arbitrary credentials or PII.
  */
 const SECRET_PATTERNS: ReadonlyArray<{ pattern: RegExp; replacement: string }> = [
   {
@@ -25,6 +28,10 @@ const SECRET_PATTERNS: ReadonlyArray<{ pattern: RegExp; replacement: string }> =
   {
     pattern: /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
     replacement: 'Bearer [REDACTED]',
+  },
+  {
+    pattern: /\bBasic\s+[A-Za-z0-9+/=]{8,}/gi,
+    replacement: 'Basic [REDACTED]',
   },
   {
     pattern: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
@@ -43,11 +50,15 @@ const SECRET_PATTERNS: ReadonlyArray<{ pattern: RegExp; replacement: string }> =
     replacement: '[REDACTED_SECRET]',
   },
   {
-    pattern: /\b(?:sk_live|pk_live|github_pat)_[A-Za-z0-9_-]{8,}\b/g,
+    pattern: /\b(?:sk_live|pk_live|rk_live|github_pat)_[A-Za-z0-9_-]{8,}\b/g,
     replacement: '[REDACTED_SECRET]',
   },
   {
-    pattern: /\b(?:ghp|gho|ghu|ghs|gsk)_[A-Za-z0-9_-]{8,}\b/g,
+    pattern: /\b(?:ghp|gho|ghu|ghs|gsk|whsec|npg)_[A-Za-z0-9_-]{8,}\b/g,
+    replacement: '[REDACTED_SECRET]',
+  },
+  {
+    pattern: /\bGOCSPX-[A-Za-z0-9_-]{8,}\b/g,
     replacement: '[REDACTED_SECRET]',
   },
   {
@@ -65,8 +76,10 @@ const SECRET_PATTERNS: ReadonlyArray<{ pattern: RegExp; replacement: string }> =
     replacement: '[REDACTED_SECRET]',
   },
   {
+    // JSON-style keys, quoted values, and env/prefixed names:
+    // e.g. "api_key": "abc", password = "x", token: 'x', DB_PASSWORD=x, STRIPE_SECRET=x, MY_API_KEY=x
     pattern:
-      /\b(?:password|passwd|secret|api[_-]?key|token)\s*[:=]\s*[^\s,;'"`]+/gi,
+      /(?:"|')?[A-Za-z0-9_]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key)(?:"|')?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;'"`}\]]+)/gi,
     replacement: '[REDACTED_CREDENTIAL]',
   },
 ];
@@ -78,7 +91,6 @@ export function redactSecrets(input: string): SecretRedactionResult {
   let count = 0;
 
   for (const { pattern, replacement } of SECRET_PATTERNS) {
-    // Reset regex state defensively before global replace
     pattern.lastIndex = 0;
     text = text.replace(pattern, () => {
       count += 1;

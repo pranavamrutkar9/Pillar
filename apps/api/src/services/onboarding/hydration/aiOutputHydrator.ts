@@ -48,12 +48,34 @@ export function whitelistAndHydrate<TItem, TCandidate, TOutput>(
   return output;
 }
 
+const HTML_TAG_PATTERN = /<[^>]*>/g;
+const MARKDOWN_IMAGE_PATTERN = /!\[[^\]]*\]\([^)]*\)/g;
+const MARKDOWN_LINK_PATTERN = /\[([^\]]+)\]\((?:https?:\/\/|javascript:|data:|mailto:|\/\/|\/)[^)]*\)/gi;
+const RAW_URL_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>"'`)]+/gi;
+const PROTOCOL_SCHEME_PATTERN = /\b(?:javascript|data|vbscript):[^\s<>"'`)]*/gi;
+
+/**
+ * Strips URLs, markdown links/images, and HTML-looking tags from AI-authored prose
+ * so untrusted model text cannot surface phishing links or markup in the UI.
+ */
+export function stripUntrustedMarkupAndUrls(value: string): string {
+  return value
+    .replace(MARKDOWN_IMAGE_PATTERN, '')
+    .replace(MARKDOWN_LINK_PATTERN, '$1 [link removed]')
+    .replace(HTML_TAG_PATTERN, '')
+    .replace(RAW_URL_PATTERN, '[link removed]')
+    .replace(PROTOCOL_SCHEME_PATTERN, '[link removed]')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function cleanLanguageText(
   value: unknown,
-  maxLength: number = 500
+  maxLength: number = 300
 ): string | null {
   if (typeof value !== 'string') return null;
-  const cleaned = value.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '').replace(/\s+/g, ' ').trim();
+  const cleaned = stripUntrustedMarkupAndUrls(value);
   if (!cleaned) return null;
   return cleaned.length > maxLength ? cleaned.slice(0, maxLength - 3).trimEnd() + '...' : cleaned;
 }
