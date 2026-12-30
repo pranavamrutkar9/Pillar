@@ -289,6 +289,7 @@ model Project {
   showTeam             Boolean               @default(false)
   showMilestones       Boolean               @default(false)
   showRoadmap          Boolean               @default(false)
+  aiAssistEnabled      Boolean               @default(true)
   techStack            String[]              @default([])
   createdBy            String
   createdAt            DateTime              @default(now())
@@ -313,8 +314,9 @@ model Project {
   slugEntries    ProjectSlug[]
   milestones       ProjectMilestone[]
   followers        ProjectFollow[]
-  onboardingBriefs OnboardingBrief[]
-  onboardingJobs   OnboardingGenerationJob[]
+  onboardingBriefs   OnboardingBrief[]
+  onboardingJobs     OnboardingGenerationJob[]
+  issueContextCaches IssueContextCache[]
 
   @@unique([workspaceId, slug])
   @@index([workspaceId])
@@ -394,6 +396,7 @@ model Issue {
   PullRequestIssue      PullRequestIssue[]
   AdrIssue              AdrIssue[]
   RfcImplementationTask RfcImplementationTask[]
+  contextCache          IssueContextCache?
 
   @@unique([projectId, sequenceId])
   @@index([projectId, statusId, position])
@@ -1098,4 +1101,23 @@ model OnboardingBrief {
   @@index([projectId, status])
   @@index([status, archivedAt])
   @@map("onboarding_briefs")
+}
+
+model IssueContextCache {
+  id              String   @id @default(cuid())
+  issueId         String   @unique
+  projectId       String
+  evidenceHash    String
+  content         Json
+  generationModel String?
+  usedFallback    Boolean  @default(false)
+  generatedAt     DateTime
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  issue   Issue   @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, generatedAt])
+  @@map("issue_context_caches")
 }

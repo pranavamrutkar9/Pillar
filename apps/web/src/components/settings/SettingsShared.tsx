@@ -76,6 +76,7 @@ export interface SettingsProjectContext {
   githubRepositoryId?: string | null;
   githubMergedStatusId?: string | null;
   showcasePolicy?: ProjectShowcasePolicy;
+  aiAssistEnabled?: boolean;
   techStack?: string[];
   issueStatuses?: SettingsStatusRecord[];
   issueLabels?: SettingsLabelRecord[];

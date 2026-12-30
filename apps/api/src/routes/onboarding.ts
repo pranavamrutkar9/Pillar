@@ -82,4 +82,49 @@ router.post(
   })
 );
 
+router.get(
+  '/issues/:issueId/context',
+  asyncHandler(async (req, res) => {
+    const projectId = req.params.projectId as string;
+    const issueId = req.params.issueId as string;
+    const viewerId = req.user!.id;
+    const data = await onboardingService.getIssueContext(projectId, issueId, viewerId);
+    return successResponse(res, data);
+  })
+);
+
+router.post(
+  '/issues/:issueId/context/gotchas',
+  asyncHandler(async (req, res) => {
+    const projectId = req.params.projectId as string;
+    const issueId = req.params.issueId as string;
+    const viewerId = req.user!.id;
+    const result = await onboardingService.refreshIssueGotchas(
+      projectId,
+      issueId,
+      viewerId
+    );
+
+    if (!result.ok) {
+      res.setHeader('Retry-After', String(result.retryAfterSeconds));
+      return res.status(429).json({
+        success: false,
+        error: {
+          message: result.message,
+          retryAfterSeconds: result.retryAfterSeconds,
+        },
+      });
+    }
+
+    return successResponse(res, {
+      state: result.state,
+      items: result.items,
+      evidencePreview: result.evidencePreview,
+      generatedAt: result.generatedAt,
+      usedFallback: result.usedFallback,
+      evidenceHash: result.evidenceHash,
+    });
+  })
+);
+
 export default router;

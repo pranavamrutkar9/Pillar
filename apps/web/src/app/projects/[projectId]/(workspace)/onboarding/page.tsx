@@ -43,12 +43,22 @@ export default async function OnboardingPage(props: {
     );
   }
 
+  const hasProjectMemberRow = Boolean(
+    Array.isArray(project.members) &&
+      project.members.some(
+        (m: { userId?: string; user?: { email?: string | null } }) =>
+          (session.user?.id && m.userId === session.user.id) ||
+          (session.user?.email && m.user?.email === session.user.email)
+      )
+  );
+
   return (
     <Day0BriefView
       projectId={projectId}
       projectSlug={project.slug || "PRJ"}
       initialBrief={briefResult.success ? briefResult.data.brief : null}
       targetUserId={userId}
+      isProjectMember={hasProjectMemberRow}
     />
   );
 }

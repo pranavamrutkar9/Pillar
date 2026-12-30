@@ -31,6 +31,7 @@ interface Day0BriefViewProps {
   projectSlug: string;
   initialBrief: BriefDto | null;
   targetUserId?: string;
+  isProjectMember?: boolean;
 }
 
 const POLL_INTERVAL_MS = 5_000;
@@ -59,6 +60,7 @@ export default function Day0BriefView({
   projectSlug,
   initialBrief,
   targetUserId,
+  isProjectMember = true,
 }: Day0BriefViewProps) {
   const router = useRouter();
   const [brief, setBrief] = useState<BriefDto | null>(initialBrief);
@@ -220,19 +222,21 @@ export default function Day0BriefView({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleGenerate}
-          disabled={isGenerating}
-          className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium text-foreground transition-colors disabled:opacity-50 shrink-0 self-start sm:self-auto cursor-pointer"
-        >
-          {isGenerating ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <RefreshCw className="w-3.5 h-3.5" />
-          )}
-          <span>{brief?.status === "FAILED" ? "Retry" : "Regenerate"}</span>
-        </button>
+        {isProjectMember || targetUserId ? (
+          <button
+            type="button"
+            onClick={handleGenerate}
+            disabled={isGenerating}
+            className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium text-foreground transition-colors disabled:opacity-50 shrink-0 self-start sm:self-auto cursor-pointer"
+          >
+            {isGenerating ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5" />
+            )}
+            <span>{brief?.status === "FAILED" ? "Retry" : "Regenerate"}</span>
+          </button>
+        ) : null}
       </div>
 
       {/* Feedback Banner */}
@@ -294,7 +298,20 @@ export default function Day0BriefView({
         </div>
       )}
 
-      {!brief && !displayContent && (
+      {!brief && !displayContent && !isProjectMember && !targetUserId && (
+        <div className="rounded-xl border border-dashed border-border bg-card p-8 text-center space-y-2">
+          <Compass className="w-6 h-6 text-muted-foreground mx-auto" />
+          <p className="text-sm font-medium text-foreground">
+            You haven&apos;t been added to this project yet
+          </p>
+          <p className="text-xs text-muted-foreground max-w-md mx-auto">
+            You have workspace access to browse this project, but only project members receive a
+            personalized Day 0 Brief. Ask a project admin to add you in Settings &rarr; Members.
+          </p>
+        </div>
+      )}
+
+      {!brief && !displayContent && (isProjectMember || targetUserId) && (
         <div className="rounded-xl border border-dashed border-border bg-card p-8 text-center space-y-3">
           <Compass className="w-6 h-6 text-muted-foreground mx-auto" />
           <div className="space-y-1">

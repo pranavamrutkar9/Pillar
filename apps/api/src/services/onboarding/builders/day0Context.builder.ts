@@ -81,6 +81,7 @@ export interface Day0Context {
     description: string | null;
     techStack: string[];
     showcaseSummary: string | null;
+    aiAssistEnabled: boolean;
   };
   assignedModule: {
     id: string;
@@ -140,6 +141,7 @@ export async function buildDay0Context(
       description: true,
       techStack: true,
       showcaseSummary: true,
+      aiAssistEnabled: true,
       githubRepositoryId: true,
     },
   });
@@ -453,6 +455,7 @@ export async function buildDay0Context(
       description: project.description,
       techStack: project.techStack,
       showcaseSummary: project.showcaseSummary,
+      aiAssistEnabled: project.aiAssistEnabled,
     },
     assignedModule,
     topDecisions,

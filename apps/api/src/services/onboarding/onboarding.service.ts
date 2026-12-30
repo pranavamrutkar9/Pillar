@@ -12,8 +12,60 @@ import {
   enqueueJob,
   redactAndTruncateError,
 } from './dispatch/generationQueue.js';
+import {
+  buildIssueContext,
+  type EvidenceItem,
+  type WhoToAskItem,
+  type WhyItExistsItem,
+} from './builders/issueContext.builder.js';
+import {
+  buildDeterministicGotchasFallback,
+  generateIssueGotchas,
+  GOTCHAS_DAILY_LLM_CAP,
+  type GenerateGotchasDeps,
+  type GotchasCacheContent,
+  type HydratedGotchaItem,
+} from './generateIssueGotchas.js';
+import { startOfUtcDay } from './generateDay0Brief.js';
 
 export const BRIEF_GENERATE_COOLDOWN_SECONDS = 60;
+export const GOTCHAS_COOLDOWN_SECONDS = 60;
+
+export type IssueGotchasState = 'NONE' | 'AVAILABLE' | 'STALE' | 'CAPPED' | 'DISABLED';
+
+export interface IssueContextDto {
+  issueId: string;
+  projectId: string;
+  sequenceId: number;
+  aiAssistEnabled: boolean;
+  whyItExists: WhyItExistsItem[];
+  whoToAsk: WhoToAskItem[];
+  evidenceHash: string;
+  gotchas: {
+    state: IssueGotchasState;
+    items?: HydratedGotchaItem[];
+    evidencePreview: EvidenceItem[];
+    generatedAt?: string;
+    usedFallback?: boolean;
+  };
+}
+
+export type GenerateGotchasRouteResult =
+  | {
+      ok: true;
+      state: IssueGotchasState;
+      items: HydratedGotchaItem[];
+      evidencePreview: EvidenceItem[];
+      generatedAt: string;
+      usedFallback: boolean;
+      evidenceHash: string;
+    }
+  | { ok: false; status: 429; retryAfterSeconds: number; message: string };
+
+const inFlightGotchaGenerations = new Map<
+  string,
+  Promise<GenerateGotchasRouteResult>
+>();
 
 export interface BriefDto {
   status: OnboardingArtifactStatus;
@@ -463,5 +515,230 @@ export const onboardingService = {
       alreadyAssignedToYou: txOutcome.alreadyAssignedToYou,
       issue: txOutcome.issue,
     };
+  },
+
+  async getIssueContext(
+    projectId: string,
+    issueId: string,
+    viewerId: string,
+    now: Date = new Date()
+  ): Promise<IssueContextDto> {
+    const context = await buildIssueContext(projectId, issueId, viewerId, now);
+    const utcDayStart = startOfUtcDay(now);
+
+    const [cache, generatedToday] = await Promise.all([
+      prisma.issueContextCache.findUnique({
+        where: { issueId },
+        select: {
+          evidenceHash: true,
+          content: true,
+          usedFallback: true,
+          generatedAt: true,
+        },
+      }),
+      prisma.issueContextCache.count({
+        where: {
+          projectId,
+          usedFallback: false,
+          generatedAt: { gte: utcDayStart },
+        },
+      }),
+    ]);
+
+    const cachedItems =
+      cache &&
+      cache.content &&
+      typeof cache.content === 'object' &&
+      Array.isArray((cache.content as unknown as GotchasCacheContent).items)
+        ? (cache.content as unknown as GotchasCacheContent).items
+        : undefined;
+
+    let gotchas: IssueContextDto['gotchas'];
+    if (!context.project.aiAssistEnabled) {
+      gotchas = {
+        state: 'DISABLED',
+        evidencePreview: context.evidence,
+      };
+    } else if (context.evidence.length === 0) {
+      gotchas = {
+        state: 'NONE',
+        evidencePreview: [],
+      };
+    } else if (cache && cachedItems && cache.evidenceHash === context.evidenceHash) {
+      gotchas = {
+        state: 'AVAILABLE',
+        items: cachedItems,
+        evidencePreview: context.evidence,
+        generatedAt: cache.generatedAt.toISOString(),
+        usedFallback: cache.usedFallback,
+      };
+    } else if (cache && cachedItems) {
+      gotchas = {
+        state: 'STALE',
+        items: cachedItems,
+        evidencePreview: context.evidence,
+        generatedAt: cache.generatedAt.toISOString(),
+        usedFallback: cache.usedFallback,
+      };
+    } else if (generatedToday >= GOTCHAS_DAILY_LLM_CAP) {
+      gotchas = {
+        state: 'CAPPED',
+        evidencePreview: context.evidence,
+      };
+    } else {
+      gotchas = {
+        state: 'NONE',
+        evidencePreview: context.evidence,
+      };
+    }
+
+    return {
+      issueId: context.issue.id,
+      projectId: context.issue.projectId,
+      sequenceId: context.issue.sequenceId,
+      aiAssistEnabled: context.project.aiAssistEnabled,
+      whyItExists: context.whyItExists,
+      whoToAsk: context.whoToAsk,
+      evidenceHash: context.evidenceHash,
+      gotchas,
+    };
+  },
+
+  async refreshIssueGotchas(
+    projectId: string,
+    issueId: string,
+    viewerId: string,
+    deps: GenerateGotchasDeps = {}
+  ): Promise<GenerateGotchasRouteResult> {
+    const flightKey = `${projectId}:${issueId}`;
+    const existingFlight = inFlightGotchaGenerations.get(flightKey);
+    if (existingFlight) {
+      return existingFlight;
+    }
+
+    const work = (async (): Promise<GenerateGotchasRouteResult> => {
+      const now = new Date();
+      const context = await buildIssueContext(projectId, issueId, viewerId, now);
+
+      if (context.evidence.length === 0) {
+        throw createHttpError(
+          'ConflictError',
+          'No evidence available yet to summarize gotchas for this issue.'
+        );
+      }
+
+      // Check 60s cooldown using PostgreSQL clock (skew-free)
+      const cooldownRows = await prisma.$queryRaw<Array<{ ageSeconds: number }>>`
+        SELECT EXTRACT(EPOCH FROM (NOW() - "generatedAt"))::double precision AS "ageSeconds"
+        FROM "issue_context_caches"
+        WHERE "issueId" = ${issueId}
+        LIMIT 1
+      `;
+
+      if (cooldownRows.length > 0) {
+        const ageSeconds = Number(cooldownRows[0].ageSeconds);
+        if (ageSeconds < GOTCHAS_COOLDOWN_SECONDS) {
+          const retryAfterSeconds = Math.max(
+            1,
+            Math.ceil(GOTCHAS_COOLDOWN_SECONDS - ageSeconds)
+          );
+          return {
+            ok: false,
+            status: 429,
+            retryAfterSeconds,
+            message: `Please wait ${retryAfterSeconds}s before refreshing gotchas for this issue.`,
+          };
+        }
+      }
+
+      const utcDayStart = startOfUtcDay(now);
+      let state: IssueGotchasState = 'AVAILABLE';
+      let resultContent: GotchasCacheContent;
+      let generationModel: string;
+      let usedFallback: boolean;
+
+      if (!context.project.aiAssistEnabled) {
+        state = 'DISABLED';
+        resultContent = buildDeterministicGotchasFallback(context.evidence);
+        generationModel = 'deterministic-ai-disabled';
+        usedFallback = true;
+      } else {
+        const generatedToday = await prisma.issueContextCache.count({
+          where: {
+            projectId,
+            usedFallback: false,
+            generatedAt: { gte: utcDayStart },
+          },
+        });
+
+        if (generatedToday >= GOTCHAS_DAILY_LLM_CAP) {
+          state = 'CAPPED';
+          resultContent = buildDeterministicGotchasFallback(context.evidence);
+          generationModel = 'deterministic-cap-fallback';
+          usedFallback = true;
+        } else {
+          // Run LLM outside any database transaction
+          const generated = await generateIssueGotchas(context, deps);
+          resultContent = generated.content;
+          generationModel = generated.generationModel;
+          usedFallback = generated.usedFallback;
+        }
+      }
+
+      // Upsert using DB clock NOW() for generatedAt so cooldown comparisons stay skew-free
+      const upsertedRows = await prisma.$queryRaw<Array<{ generatedAt: Date }>>`
+        INSERT INTO "issue_context_caches" (
+          "id",
+          "issueId",
+          "projectId",
+          "evidenceHash",
+          "content",
+          "generationModel",
+          "usedFallback",
+          "generatedAt",
+          "createdAt",
+          "updatedAt"
+        ) VALUES (
+          ${`icc_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`},
+          ${issueId},
+          ${projectId},
+          ${context.evidenceHash},
+          ${JSON.stringify(resultContent)}::jsonb,
+          ${generationModel},
+          ${usedFallback},
+          NOW(),
+          NOW(),
+          NOW()
+        )
+        ON CONFLICT ("issueId") DO UPDATE SET
+          "projectId" = EXCLUDED."projectId",
+          "evidenceHash" = EXCLUDED."evidenceHash",
+          "content" = EXCLUDED."content",
+          "generationModel" = EXCLUDED."generationModel",
+          "usedFallback" = EXCLUDED."usedFallback",
+          "generatedAt" = NOW(),
+          "updatedAt" = NOW()
+        RETURNING "generatedAt"
+      `;
+
+      return {
+        ok: true,
+        state,
+        items: resultContent.items,
+        evidencePreview: context.evidence,
+        generatedAt: upsertedRows[0].generatedAt.toISOString(),
+        usedFallback,
+        evidenceHash: context.evidenceHash,
+      };
+    })();
+
+    inFlightGotchaGenerations.set(flightKey, work);
+    try {
+      return await work;
+    } finally {
+      if (inFlightGotchaGenerations.get(flightKey) === work) {
+        inFlightGotchaGenerations.delete(flightKey);
+      }
+    }
   },
 };

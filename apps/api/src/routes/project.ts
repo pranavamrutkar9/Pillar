@@ -8,6 +8,7 @@ import { projectService } from '../services/project.service.js';
 import { eventService } from '../services/event.service.js';
 import { showcaseCacheService } from '../services/showcaseCache.service.js';
 import { updateTechStackSchema } from '../validators/profile.schema.js';
+import { updateAiSettingsSchema } from '../validators/project.schema.js';
 import {
   renameShowcaseSlugSchema,
   updateMilestoneVisibilitySchema,
@@ -86,6 +87,13 @@ router.put('/:projectId/tech-stack', requireAuth, requireProjectAdmin, asyncHand
   const projectId = req.params.projectId as string;
   const { techStack } = updateTechStackSchema.parse(req.body);
   const project = await projectService.updateTechStack(projectId, techStack);
+  return successResponse(res, project);
+}));
+
+router.patch('/:projectId/ai-settings', requireAuth, requireProjectAdmin, asyncHandler(async (req, res) => {
+  const projectId = req.params.projectId as string;
+  const { aiAssistEnabled } = updateAiSettingsSchema.parse(req.body);
+  const project = await projectService.updateAiSettings(projectId, aiAssistEnabled);
   return successResponse(res, project);
 }));
 

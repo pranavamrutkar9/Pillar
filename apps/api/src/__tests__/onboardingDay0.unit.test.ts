@@ -217,7 +217,7 @@ describe('Phase 2b-i — aiOutputHydrator', () => {
     ]);
 
     const fakeContext: Day0Context = {
-      project: { id: 'p1', workspaceId: 'w1', name: 'Pillar', description: 'Desc', techStack: ['TS'], showcaseSummary: null },
+      project: { id: 'p1', workspaceId: 'w1', name: 'Pillar', description: 'Desc', techStack: ['TS'], showcaseSummary: null, aiAssistEnabled: true },
       assignedModule: null,
       topDecisions: [
         {
@@ -306,7 +306,7 @@ describe('Phase 2b-i — aiOutputHydrator', () => {
     ).toThrow();
 
     const ctx: Day0Context = {
-      project: { id: 'p1', workspaceId: 'w1', name: 'P', description: null, techStack: [], showcaseSummary: null },
+      project: { id: 'p1', workspaceId: 'w1', name: 'P', description: null, techStack: [], showcaseSummary: null, aiAssistEnabled: true },
       assignedModule: null,
       topDecisions: [
         {
@@ -366,6 +366,7 @@ describe('Phase 2b-i — aiOutputHydrator', () => {
         description: `Overview ${secrets.projDesc}`,
         techStack: ['TS'],
         showcaseSummary: `Summary ${secrets.showcase}`,
+        aiAssistEnabled: true,
       },
       assignedModule: {
         id: 'm1',

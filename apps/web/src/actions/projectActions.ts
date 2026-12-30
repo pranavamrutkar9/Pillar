@@ -91,3 +91,50 @@ export async function getProjectByIdAction(projectId: string, viewerToken?: stri
   return data.success ? data.data : null;
 }
 
+export async function updateProjectAiSettingsAction(
+  projectId: string,
+  aiAssistEnabled: boolean
+): Promise<
+  | { success: true; data: { id: string; aiAssistEnabled: boolean } }
+  | { success: false; error: string; status: number }
+> {
+  const cookieStore = await cookies();
+  const sessionToken =
+    cookieStore.get("next-auth.session-token")?.value ||
+    cookieStore.get("__Secure-next-auth.session-token")?.value;
+
+  const apiUrl = (process.env.API_URL || "http://localhost:4000").replace(/\/+$/, "");
+
+  try {
+    const res = await fetch(
+      `${apiUrl}/api/projects/${encodeURIComponent(projectId)}/ai-settings`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          ...(sessionToken && { Authorization: `Bearer ${sessionToken}` }),
+        },
+        body: JSON.stringify({ aiAssistEnabled }),
+      }
+    );
+
+    const json = await res.json().catch(() => null);
+    if (!res.ok || json?.success === false) {
+      return {
+        success: false,
+        error: json?.error?.message || json?.message || "Failed to update AI settings",
+        status: res.status,
+      };
+    }
+
+    revalidatePath(`/projects/${encodeURIComponent(projectId)}/settings`);
+    revalidatePath(`/projects/${encodeURIComponent(projectId)}/onboarding`);
+    return {
+      success: true,
+      data: (json?.data ?? json) as { id: string; aiAssistEnabled: boolean },
+    };
+  } catch {
+    return { success: false, error: "Unable to reach the server.", status: 503 };
+  }
+}
+

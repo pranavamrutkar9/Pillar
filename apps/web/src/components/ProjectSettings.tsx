@@ -11,10 +11,12 @@ import {
   Settings,
   Share2,
   ShieldCheck,
+  Sparkles,
   Tag,
   Users,
   X,
 } from "lucide-react";
+import { updateProjectAiSettingsAction } from "../actions/projectActions";
 import WorkflowStatusesTab from "./settings/WorkflowStatusesTab";
 import IssueLabelsTab from "./settings/IssueLabelsTab";
 import ProjectMembersTab from "./settings/ProjectMembersTab";
@@ -69,6 +71,10 @@ export default function ProjectSettings({
   const [labels, setLabels] = useState<SettingsLabelRecord[]>(project.issueLabels || []);
   const [members, setMembers] = useState<ProjectMemberListItem[]>(initialMembers);
   const [shares, setShares] = useState<SettingsShareRecord[]>(initialShares);
+  const [aiAssistEnabled, setAiAssistEnabled] = useState<boolean>(
+    project.aiAssistEnabled ?? true
+  );
+  const [isSavingAiSwitch, setIsSavingAiSwitch] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "error" | "success";
     message: string;
@@ -127,6 +133,26 @@ export default function ProjectSettings({
       case "profile":
         return project.techStack?.length ? String(project.techStack.length) : null;
     }
+  };
+
+  const handleToggleAiAssist = async () => {
+    if (!permissions.isProjectAdmin || isSavingAiSwitch) return;
+    const nextValue = !aiAssistEnabled;
+    setIsSavingAiSwitch(true);
+    setFeedback(null);
+    const res = await updateProjectAiSettingsAction(project.id, nextValue);
+    setIsSavingAiSwitch(false);
+    if (!res.success) {
+      setFeedback({ type: "error", message: res.error });
+      return;
+    }
+    setAiAssistEnabled(res.data.aiAssistEnabled);
+    setFeedback({
+      type: "success",
+      message: res.data.aiAssistEnabled
+        ? "External AI onboarding summaries enabled."
+        : "External AI onboarding summaries turned off. Summaries will stay deterministic.",
+    });
   };
 
   const activeMeta =
@@ -263,8 +289,40 @@ export default function ProjectSettings({
         id={`settings-panel-${activeTab}`}
         role="tabpanel"
         aria-labelledby={`settings-tab-${activeTab}`}
-        className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5 pb-4"
+        className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5 pb-4 space-y-4"
       >
+        <div className="rounded-xl border border-border bg-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+              <Sparkles className="w-3.5 h-3.5 text-primary shrink-0" />
+              <span>AI onboarding summaries</span>
+            </div>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Send project text (ADRs, comments) to external AI providers to write onboarding
+              summaries. Turn off to keep everything deterministic.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={aiAssistEnabled}
+            aria-label="Toggle AI onboarding summaries"
+            disabled={!permissions.isProjectAdmin || isSavingAiSwitch}
+            onClick={handleToggleAiAssist}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 cursor-pointer ${
+              aiAssistEnabled
+                ? "bg-primary border-primary"
+                : "bg-muted border-border"
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 rounded-full bg-background shadow-xs transition-transform ${
+                aiAssistEnabled ? "translate-x-6" : "translate-x-1"
+              }`}
+            />
+          </button>
+        </div>
+
         {activeTab === "statuses" && (
           <WorkflowStatusesTab
             projectId={project.id}

@@ -84,6 +84,66 @@ export interface BriefDto {
   assignedModuleId: string | null;
 }
 
+export type IssueGotchasState = "NONE" | "AVAILABLE" | "STALE" | "CAPPED" | "DISABLED";
+
+export interface IssueContextWhyItem {
+  id: string;
+  type: "ADR" | "RFC" | "PR";
+  title: string;
+  status: string;
+  linkSource: "LINKED" | "SUGGESTED";
+  reason: string;
+  href: string | null;
+  externalUrl: string | null;
+}
+
+export interface IssueContextWhoItem {
+  userId: string;
+  displayName: string;
+  username: string | null;
+  avatarUrl: string | null;
+  role: string;
+  reasons: string[];
+  score: number;
+}
+
+export interface IssueContextEvidenceItem {
+  sourceId: string;
+  sourceType: string;
+  label: string;
+  text: string;
+  href: string | null;
+  hasCautionKeyword: boolean;
+  occurredAt: string;
+}
+
+export interface IssueContextGotchaItem {
+  sourceId: string;
+  sourceType: string;
+  sourceLabel: string;
+  href: string | null;
+  title: string;
+  detail: string;
+  severity: "LOW" | "MEDIUM" | "HIGH";
+}
+
+export interface IssueContextDto {
+  issueId: string;
+  projectId: string;
+  sequenceId: number;
+  aiAssistEnabled: boolean;
+  whyItExists: IssueContextWhyItem[];
+  whoToAsk: IssueContextWhoItem[];
+  evidenceHash: string;
+  gotchas: {
+    state: IssueGotchasState;
+    items?: IssueContextGotchaItem[];
+    evidencePreview: IssueContextEvidenceItem[];
+    generatedAt?: string;
+    usedFallback?: boolean;
+  };
+}
+
 export type OnboardingActionResult<T> =
   | { success: true; data: T }
   | {
@@ -238,6 +298,55 @@ export async function claimIssue(
       revalidatePath(`/projects/${encodeURIComponent(projectId)}/onboarding`);
     }
     return result;
+  } catch {
+    return { success: false, error: "Unable to reach the server.", status: 503 };
+  }
+}
+
+export async function getIssueContext(
+  projectId: string,
+  issueId: string
+): Promise<OnboardingActionResult<IssueContextDto>> {
+  try {
+    const res = await fetch(
+      `${getApiUrl()}/api/projects/${encodeURIComponent(projectId)}/onboarding/issues/${encodeURIComponent(issueId)}/context`,
+      {
+        method: "GET",
+        headers: await getAuthHeaders(),
+        cache: "no-store",
+      }
+    );
+    return parseApiResponse<IssueContextDto>(
+      res,
+      "Failed to load issue context"
+    );
+  } catch {
+    return { success: false, error: "Unable to reach the server.", status: 503 };
+  }
+}
+
+export async function refreshIssueGotchas(
+  projectId: string,
+  issueId: string
+): Promise<
+  OnboardingActionResult<{
+    state: IssueGotchasState;
+    items: IssueContextGotchaItem[];
+    evidencePreview: IssueContextEvidenceItem[];
+    generatedAt: string;
+    usedFallback: boolean;
+    evidenceHash: string;
+  }>
+> {
+  try {
+    const res = await fetch(
+      `${getApiUrl()}/api/projects/${encodeURIComponent(projectId)}/onboarding/issues/${encodeURIComponent(issueId)}/context/gotchas`,
+      {
+        method: "POST",
+        headers: await getAuthHeaders(),
+      }
+    );
+    return parseApiResponse(res, "Failed to summarize gotchas");
   } catch {
     return { success: false, error: "Unable to reach the server.", status: 503 };
   }

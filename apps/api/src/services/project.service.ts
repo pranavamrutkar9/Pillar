@@ -294,6 +294,17 @@ export const projectService = {
     void showcaseCacheService.invalidateProjectShowcases([projectId]).catch(noop);
 
     return updated;
+  },
+
+  async updateAiSettings(projectId: string, aiAssistEnabled: boolean) {
+    return prisma.project.update({
+      where: { id: projectId },
+      data: { aiAssistEnabled },
+      select: {
+        id: true,
+        aiAssistEnabled: true,
+      },
+    });
   }
 };
 

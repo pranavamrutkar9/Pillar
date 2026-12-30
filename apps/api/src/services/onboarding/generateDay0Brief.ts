@@ -407,6 +407,18 @@ export async function generateDay0Brief(
     now
   );
 
+  // Project-level AI off switch: never call provider when disabled
+  if (!context.project.aiAssistEnabled) {
+    return {
+      content: buildDeterministicFallbackContent(context) as unknown as Prisma.InputJsonValue,
+      sourceSnapshot: buildSourceSnapshot(context) as unknown as Prisma.InputJsonValue,
+      generationModel: 'deterministic-ai-disabled',
+      usedFallback: true,
+      notificationTitle: `Day 0 Brief ready for ${context.project.name}`,
+      notificationBody: 'Your project onboarding brief is ready (deterministic summary).',
+    };
+  }
+
   // Partial-evidence rule: zero substantive evidence -> skip LLM completely
   if (!context.hasSubstantiveEvidence) {
     return {
