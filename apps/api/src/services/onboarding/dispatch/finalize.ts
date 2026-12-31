@@ -7,11 +7,17 @@ import {
 } from '@prisma/client';
 import { prisma } from '../../../db/client.js';
 import { lockProjectRow } from '../../../lib/dbLocks.js';
+import { resolveLead } from '../readinessScheduler.js';
 import type { ClaimedOnboardingJob } from './generationQueue.js';
 
 export interface GenerationResultPayload {
   content: Prisma.InputJsonValue;
   sourceSnapshot?: Prisma.InputJsonValue | null;
+  joinerContent?: Prisma.InputJsonValue;
+  leadContent?: Prisma.InputJsonValue;
+  metricsSnapshot?: Prisma.InputJsonValue;
+  activityLevel?: string | null;
+  coverageScore?: number | null;
   generationModel?: string | null;
   usedFallback?: boolean;
   notificationTitle?: string;
@@ -75,15 +81,31 @@ export async function finalizeJob(
       // 1. Acquire project row lock FIRST (matches POST/PATCH/DELETE /members)
       await lockProjectRow(tx, job.projectId);
 
-      // 2. Re-read job: must still be CLAIMED by this leaseOwner (not CANCELLED or reclaimed)
-      const currentJob = await tx.onboardingGenerationJob.findUnique({
-        where: { id: job.id },
-        select: {
-          id: true,
-          status: true,
-          leaseOwner: true,
-        },
-      });
+      // 2. Re-read job & member in parallel after acquiring lockProjectRow
+      const [currentJob, member] = await Promise.all([
+        tx.onboardingGenerationJob.findUnique({
+          where: { id: job.id },
+          select: {
+            id: true,
+            status: true,
+            leaseOwner: true,
+          },
+        }),
+        tx.projectMember.findUnique({
+          where: {
+            projectId_userId: {
+              projectId: job.projectId,
+              userId: job.userId,
+            },
+          },
+          select: {
+            userId: true,
+            leadId: true,
+            joinedAt: true,
+            onboardingEnabled: true,
+          },
+        }),
+      ]);
       if (!currentJob) {
         return { finalized: false, reason: 'job_missing' };
       }
@@ -93,20 +115,6 @@ export async function finalizeJob(
       ) {
         return { finalized: false, reason: 'job_not_claimed_by_lease' };
       }
-
-      // 3. Re-read ProjectMember: must exist, joinedAt matches, onboardingEnabled true
-      const member = await tx.projectMember.findUnique({
-        where: {
-          projectId_userId: {
-            projectId: job.projectId,
-            userId: job.userId,
-          },
-        },
-        select: {
-          joinedAt: true,
-          onboardingEnabled: true,
-        },
-      });
 
       if (!member) {
         await cancelJobInTx(tx, job.id, job.leaseOwner);
@@ -122,6 +130,112 @@ export async function finalizeJob(
       if (!member.onboardingEnabled) {
         await cancelJobInTx(tx, job.id, job.leaseOwner);
         return { finalized: false, reason: 'onboarding_disabled' };
+      }
+
+      if (job.kind === OnboardingJobKind.DAY7_READINESS) {
+        // Re-read report and re-resolve lead NOW in parallel inside the lock
+        const [report, resolvedLeadId] = await Promise.all([
+          tx.onboardingReadinessReport.findUnique({
+            where: {
+              projectId_userId: {
+                projectId: job.projectId,
+                userId: job.userId,
+              },
+            },
+            select: {
+              id: true,
+              version: true,
+              status: true,
+            },
+          }),
+          resolveLead(tx, job.projectId, member),
+        ]);
+
+        if (!report) {
+          await cancelJobInTx(tx, job.id, job.leaseOwner);
+          return { finalized: false, reason: 'artifact_missing' };
+        }
+        if (report.version !== job.version) {
+          await cancelJobInTx(tx, job.id, job.leaseOwner);
+          return { finalized: false, reason: 'artifact_version_mismatch' };
+        }
+        if (report.status === OnboardingArtifactStatus.ARCHIVED) {
+          await cancelJobInTx(tx, job.id, job.leaseOwner);
+          return { finalized: false, reason: 'artifact_archived' };
+        }
+
+        const now = new Date();
+
+        await tx.onboardingReadinessReport.update({
+          where: { id: report.id },
+          data: {
+            resolvedLeadId,
+            status: OnboardingArtifactStatus.READY,
+            activityLevel: result.activityLevel ?? null,
+            coverageScore: result.coverageScore ?? null,
+            joinerContent: (result.joinerContent ?? result.content) as Prisma.InputJsonValue,
+            ...(result.leadContent !== undefined
+              ? { leadContent: result.leadContent }
+              : {}),
+            ...(result.metricsSnapshot !== undefined
+              ? { metricsSnapshot: result.metricsSnapshot }
+              : {}),
+            generationModel: result.generationModel ?? null,
+            usedFallback: result.usedFallback ?? false,
+            error: null,
+            generatedAt: now,
+          },
+        });
+
+        await tx.onboardingGenerationJob.update({
+          where: { id: job.id },
+          data: {
+            status: OnboardingJobStatus.COMPLETED,
+            completedAt: now,
+            leaseOwner: null,
+            leaseExpiresAt: null,
+            lastError: null,
+          },
+        });
+
+        const joinerSourceId = `onboarding:day7:${job.projectId}:${job.userId}:v${job.version}:joiner`;
+        const notifs: Prisma.NotificationCreateManyInput[] = [
+          {
+            userId: job.userId,
+            actorId: null,
+            type: NotificationType.ONBOARDING_READINESS_READY,
+            sourceId: joinerSourceId,
+            title: 'Your Day 7 onboarding summary is ready',
+            body: 'Review your first-week project activity summary and next steps.',
+            metadata: {
+              projectId: job.projectId,
+              tab: 'readiness',
+            } as Prisma.InputJsonValue,
+          },
+        ];
+
+        if (resolvedLeadId && resolvedLeadId !== job.userId) {
+          notifs.push({
+            userId: resolvedLeadId,
+            actorId: null,
+            type: NotificationType.ONBOARDING_READINESS_READY,
+            sourceId: `onboarding:day7:${job.projectId}:${job.userId}:v${job.version}:lead:${resolvedLeadId}`,
+            title: 'A Day 7 onboarding summary is ready for review',
+            body: 'A teammate has a new Day 7 onboarding summary available.',
+            metadata: {
+              projectId: job.projectId,
+              tab: 'readiness',
+              userId: job.userId,
+            } as Prisma.InputJsonValue,
+          });
+        }
+
+        await tx.notification.createMany({
+          data: notifs,
+          skipDuplicates: true,
+        });
+
+        return { finalized: true, notificationSourceId: joinerSourceId };
       }
 
       if (job.kind !== OnboardingJobKind.DAY0_BRIEF) {
@@ -210,6 +324,6 @@ export async function finalizeJob(
 
       return { finalized: true, notificationSourceId: sourceId };
     },
-    { maxWait: 10000, timeout: 20000 }
+    { maxWait: 10000, timeout: 30000 }
   );
 }

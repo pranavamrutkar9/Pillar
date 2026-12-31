@@ -94,6 +94,12 @@ export default function NotificationCenter({ sessionToken }: { sessionToken?: st
       router.push(`/projects/${encodeURIComponent(n.metadata.showcaseSlug)}`);
     } else if (n.type === 'ONBOARDING_BRIEF_READY' && n.metadata?.projectId) {
       router.push(`/projects/${encodeURIComponent(n.metadata.projectId)}/onboarding`);
+    } else if (n.type === 'ONBOARDING_READINESS_READY' && n.metadata?.projectId) {
+      const qs = new URLSearchParams({ tab: 'readiness' });
+      if (typeof n.metadata?.userId === 'string' && n.metadata.userId) {
+        qs.set('userId', n.metadata.userId);
+      }
+      router.push(`/projects/${encodeURIComponent(n.metadata.projectId)}/onboarding?${qs.toString()}`);
     } else if (n.metadata?.projectId && n.metadata?.issueId) {
       router.push(`/projects/${n.metadata.projectId}/issues?issueId=${n.metadata.issueId}`);
     } else if (n.metadata?.projectId) {

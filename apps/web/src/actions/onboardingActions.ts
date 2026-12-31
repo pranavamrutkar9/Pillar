@@ -372,3 +372,190 @@ export async function recordExplorationView(
     // Telemetry is fire-and-forget; swallow network errors.
   }
 }
+
+export type OnboardingActivityLevel =
+  | "INSUFFICIENT_EVIDENCE"
+  | "EARLY_ACTIVITY"
+  | "GROWING_ACTIVITY"
+  | "ACTIVE_CONTRIBUTOR";
+
+export interface ReadinessGapItem {
+  id: string;
+  type: "MODULE" | "ADR" | "RFC";
+  title: string;
+  href: string;
+}
+
+export interface ReadinessHighlightItem {
+  entityId: string;
+  entityType: OnboardingEntityType;
+  title: string;
+  href: string;
+  viewDate: string;
+}
+
+export interface SuggestedOwnershipIssueDto {
+  issueId: string;
+  sequenceId: number;
+  title: string;
+  priority: string;
+  estimate: number | null;
+  moduleName: string | null;
+  href: string;
+  reason: string;
+  whyFit: string;
+  successCriteria: string;
+}
+
+export interface Day7JoinerContent {
+  schemaVersion: number;
+  activityLevel: OnboardingActivityLevel;
+  rule: string;
+  coverageScore: number | null;
+  tierCounts: { viewed: number; practiced: number; demonstrated: number };
+  headline: string;
+  exploredSummary: string;
+  nextSteps: string[];
+  exploredHighlights: {
+    modules: ReadinessHighlightItem[];
+    adrs: ReadinessHighlightItem[];
+    rfcs: ReadinessHighlightItem[];
+    issues: ReadinessHighlightItem[];
+  };
+  gaps: {
+    modules: ReadinessGapItem[];
+    adrs: ReadinessGapItem[];
+    rfcs: ReadinessGapItem[];
+  };
+  suggestedOwnershipIssue: SuggestedOwnershipIssueDto | null;
+}
+
+export interface Day7LeadContent {
+  schemaVersion: number;
+  activityLevel: OnboardingActivityLevel;
+  rule: string;
+  coverageScore: number | null;
+  tierCounts: { viewed: number; practiced: number; demonstrated: number };
+  executiveSummary: string;
+  strengths: string[];
+  blindSpots: string[];
+  checkInPrompts: string[];
+  gaps: {
+    modules: ReadinessGapItem[];
+    adrs: ReadinessGapItem[];
+    rfcs: ReadinessGapItem[];
+  };
+  suggestedOwnershipIssue: SuggestedOwnershipIssueDto | null;
+  disclaimer: string;
+}
+
+export type ReadinessResponseDto =
+  | {
+      viewerRole: "JOINER";
+      report: {
+        status: OnboardingArtifactStatus | "NOT_STARTED";
+        dayNumber: number;
+        dueAt: string;
+        version: number | null;
+        usedFallback: boolean;
+        generatedAt: string | null;
+        error: string | null;
+        joinerContent: Day7JoinerContent | null;
+      };
+    }
+  | {
+      viewerRole: "LEAD";
+      report: {
+        status: OnboardingArtifactStatus | "NOT_STARTED";
+        dayNumber: number;
+        dueAt: string;
+        version: number | null;
+        usedFallback: boolean;
+        generatedAt: string | null;
+        error: string | null;
+        resolvedLeadId: string | null;
+        leadContent: Day7LeadContent | null;
+      };
+    };
+
+export interface OnboardingTeamRowDto {
+  userId: string;
+  displayName: string;
+  username: string | null;
+  avatarUrl: string | null;
+  joinedAt: string;
+  dayNumber: number;
+  status: OnboardingArtifactStatus | "NOT_STARTED";
+  activityLevel: string | null;
+  coverageScore: number | null;
+}
+
+export async function getReadiness(
+  projectId: string,
+  userId?: string
+): Promise<OnboardingActionResult<ReadinessResponseDto>> {
+  try {
+    const query = userId ? `?userId=${encodeURIComponent(userId)}` : "";
+    const res = await fetch(
+      `${getApiUrl()}/api/projects/${encodeURIComponent(projectId)}/onboarding/readiness${query}`,
+      {
+        method: "GET",
+        headers: await getAuthHeaders(),
+        cache: "no-store",
+      }
+    );
+    return parseApiResponse<ReadinessResponseDto>(
+      res,
+      "Failed to load Day 7 onboarding summary"
+    );
+  } catch {
+    return { success: false, error: "Unable to reach the server.", status: 503 };
+  }
+}
+
+export async function generateReadiness(
+  projectId: string,
+  userId?: string
+): Promise<OnboardingActionResult<{ status: OnboardingArtifactStatus; version: number }>> {
+  try {
+    const query = userId ? `?userId=${encodeURIComponent(userId)}` : "";
+    const res = await fetch(
+      `${getApiUrl()}/api/projects/${encodeURIComponent(projectId)}/onboarding/readiness/generate${query}`,
+      {
+        method: "POST",
+        headers: await getAuthHeaders(),
+      }
+    );
+    const result = await parseApiResponse<{
+      status: OnboardingArtifactStatus;
+      version: number;
+    }>(res, "Failed to refresh Day 7 onboarding summary");
+    if (result.success) {
+      revalidatePath(`/projects/${encodeURIComponent(projectId)}/onboarding`);
+    }
+    return result;
+  } catch {
+    return { success: false, error: "Unable to reach the server.", status: 503 };
+  }
+}
+
+export async function getOnboardingTeam(
+  projectId: string
+): Promise<OnboardingActionResult<{ members: OnboardingTeamRowDto[] }>> {
+  try {
+    const res = await fetch(
+      `${getApiUrl()}/api/projects/${encodeURIComponent(projectId)}/onboarding/team`,
+      {
+        method: "GET",
+        headers: await getAuthHeaders(),
+        cache: "no-store",
+      }
+    );
+    return parseApiResponse<{ members: OnboardingTeamRowDto[] }>(
+      res,
+      "Failed to load onboarding team"
+    );
+  } catch {
+    return { success: false, error: "Unable to reach the server.", status: 503 };
+  }
+}

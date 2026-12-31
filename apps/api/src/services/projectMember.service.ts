@@ -1,4 +1,5 @@
 import {
+  NotificationType,
   OnboardingArtifactStatus,
   OnboardingJobKind,
   Prisma,
@@ -9,6 +10,7 @@ import { prisma } from '../db/client.js';
 import { lockProjectRow } from '../lib/dbLocks.js';
 import { eventService } from './event.service.js';
 import { cancelJobsFor, enqueueJob } from './onboarding/dispatch/generationQueue.js';
+import { resolveLead } from './onboarding/readinessScheduler.js';
 import type {
   AddProjectMemberInput,
   UpdateProjectMemberInput,
@@ -424,6 +426,58 @@ export const projectMemberService = {
             });
           }
 
+          // When leadId changes and a READY readiness report exists, re-resolve and notify only the new lead (no regeneration)
+          if (input.leadId !== undefined && input.leadId !== existing.leadId) {
+            const readyReport = await tx.onboardingReadinessReport.findUnique({
+              where: {
+                projectId_userId: { projectId, userId: targetUserId },
+              },
+              select: {
+                id: true,
+                version: true,
+                status: true,
+                resolvedLeadId: true,
+              },
+            });
+
+            if (readyReport && readyReport.status === OnboardingArtifactStatus.READY) {
+              const newResolvedLeadId = await resolveLead(tx, projectId, {
+                userId: targetUserId,
+                leadId: member.leadId,
+              });
+
+              await tx.onboardingReadinessReport.update({
+                where: { id: readyReport.id },
+                data: { resolvedLeadId: newResolvedLeadId },
+              });
+
+              if (
+                newResolvedLeadId &&
+                newResolvedLeadId !== targetUserId &&
+                newResolvedLeadId !== readyReport.resolvedLeadId
+              ) {
+                await tx.notification.createMany({
+                  data: [
+                    {
+                      userId: newResolvedLeadId,
+                      actorId: null,
+                      type: NotificationType.ONBOARDING_READINESS_READY,
+                      sourceId: `onboarding:day7:${projectId}:${targetUserId}:v${readyReport.version}:lead:${newResolvedLeadId}`,
+                      title: 'A Day 7 onboarding summary is ready for review',
+                      body: 'A teammate has a new Day 7 onboarding summary available.',
+                      metadata: {
+                        projectId,
+                        tab: 'readiness',
+                        userId: targetUserId,
+                      } as Prisma.InputJsonValue,
+                    },
+                  ],
+                  skipDuplicates: true,
+                });
+              }
+            }
+          }
+
           return { member, workspaceId: project.workspaceId, previous: existing };
         },
         { maxWait: 10000, timeout: 20000 }
@@ -509,6 +563,18 @@ export const projectMemberService = {
           await cancelJobsFor(tx, projectId, targetUserId);
 
           await tx.onboardingBrief.updateMany({
+            where: {
+              projectId,
+              userId: targetUserId,
+              status: { not: OnboardingArtifactStatus.ARCHIVED },
+            },
+            data: {
+              status: OnboardingArtifactStatus.ARCHIVED,
+              archivedAt: new Date(),
+            },
+          });
+
+          await tx.onboardingReadinessReport.updateMany({
             where: {
               projectId,
               userId: targetUserId,

@@ -300,12 +300,14 @@ export async function markFailedTerminal(
 export async function cancelJobsFor(
   tx: Prisma.TransactionClient,
   projectId: string,
-  userId: string
+  userId: string,
+  kind?: OnboardingJobKind
 ): Promise<number> {
   const res = await tx.onboardingGenerationJob.updateMany({
     where: {
       projectId,
       userId,
+      ...(kind ? { kind } : {}),
       status: {
         in: [OnboardingJobStatus.PENDING, OnboardingJobStatus.CLAIMED],
       },

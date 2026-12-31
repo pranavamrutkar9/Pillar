@@ -9,6 +9,7 @@ import {
 } from './generationQueue.js';
 import { finalizeJob, FinalizeJobResult, GenerationResultPayload } from './finalize.js';
 import { runRetention } from '../retention.js';
+import { runDueReadinessCheck } from '../readinessScheduler.js';
 
 export type OnboardingJobHandler = (
   job: ClaimedOnboardingJob
@@ -28,6 +29,7 @@ export interface PollerTickResult {
 
 const DEFAULT_INTERVAL_MS = 30_000;
 const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const READINESS_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 const handlers = new Map<OnboardingJobKind, OnboardingJobHandler>();
 const defaultInstanceId = `poller_${process.pid}_${crypto.randomBytes(4).toString('hex')}`;
@@ -37,6 +39,26 @@ let tickInFlight = false;
 let started = false;
 let sigtermRegistered = false;
 let lastRetentionRunAt: number | null = null;
+let lastReadinessCheckAt: number | null = null;
+
+async function maybeRunDueReadinessCheck(): Promise<void> {
+  const nowMs = Date.now();
+  if (
+    lastReadinessCheckAt !== null &&
+    nowMs - lastReadinessCheckAt < READINESS_CHECK_INTERVAL_MS
+  ) {
+    return;
+  }
+  lastReadinessCheckAt = nowMs;
+  try {
+    const res = await runDueReadinessCheck();
+    if (res.enqueued > 0) {
+      console.log('[ReadinessScheduler]', JSON.stringify(res));
+    }
+  } catch (err) {
+    console.error('[ReadinessScheduler] Error (non-fatal):', err);
+  }
+}
 
 async function maybeRunRetention(): Promise<void> {
   const nowMs = Date.now();
@@ -99,6 +121,7 @@ export async function runPollerTick(
   tickInFlight = true;
   try {
     await maybeRunRetention();
+    await maybeRunDueReadinessCheck();
     const swept = await sweepExpiredExhaustedJobs(registeredKinds);
     const job = await claimDueJob(instanceId, registeredKinds);
     if (!job) {

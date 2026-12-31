@@ -24,12 +24,34 @@ const telemetryBodySchema = z
   .strict();
 
 // In-memory rate limit: 60 telemetry events/min per user (single-instance).
+// Periodically evicts expired buckets so inactive users do not accumulate indefinitely.
 const TELEMETRY_WINDOW_MS = 60_000;
 const TELEMETRY_MAX_PER_MIN = 60;
+const TELEMETRY_PRUNE_INTERVAL_MS = 5 * 60_000;
+const TELEMETRY_PRUNE_SIZE_THRESHOLD = 500;
 const telemetryRateBuckets = new Map<string, { count: number; windowStart: number }>();
+let lastTelemetryPruneAt = 0;
+
+export function pruneTelemetryRateBuckets(now: number = Date.now()): number {
+  let removed = 0;
+  for (const [key, bucket] of telemetryRateBuckets.entries()) {
+    if (now - bucket.windowStart >= TELEMETRY_WINDOW_MS) {
+      telemetryRateBuckets.delete(key);
+      removed += 1;
+    }
+  }
+  lastTelemetryPruneAt = now;
+  return removed;
+}
 
 function checkTelemetryRateLimit(userId: string): boolean {
   const now = Date.now();
+  if (
+    telemetryRateBuckets.size > TELEMETRY_PRUNE_SIZE_THRESHOLD ||
+    now - lastTelemetryPruneAt >= TELEMETRY_PRUNE_INTERVAL_MS
+  ) {
+    pruneTelemetryRateBuckets(now);
+  }
   const bucket = telemetryRateBuckets.get(userId);
   if (!bucket || now - bucket.windowStart >= TELEMETRY_WINDOW_MS) {
     telemetryRateBuckets.set(userId, { count: 1, windowStart: now });
@@ -170,6 +192,54 @@ router.post(
     const { entityType, entityId } = telemetryBodySchema.parse(req.body);
     await onboardingService.recordTelemetry(projectId, userId, entityType, entityId);
     return res.status(204).end();
+  })
+);
+
+router.get(
+  '/readiness',
+  asyncHandler(async (req, res) => {
+    const projectId = req.params.projectId as string;
+    const callerId = req.user!.id;
+    const { userId } = userIdQuerySchema.parse(req.query);
+    const data = await onboardingService.getReadiness(projectId, callerId, userId);
+    return successResponse(res, data);
+  })
+);
+
+router.post(
+  '/readiness/generate',
+  asyncHandler(async (req, res) => {
+    const projectId = req.params.projectId as string;
+    const callerId = req.user!.id;
+    const { userId } = userIdQuerySchema.parse(req.query);
+    const result = await onboardingService.generateReadiness(projectId, callerId, userId);
+
+    if (!result.ok) {
+      res.setHeader('Retry-After', String(result.retryAfterSeconds));
+      return res.status(429).json({
+        success: false,
+        error: {
+          message: result.message,
+          retryAfterSeconds: result.retryAfterSeconds,
+        },
+      });
+    }
+
+    return successResponse(
+      res,
+      { status: result.status, version: result.version },
+      202
+    );
+  })
+);
+
+router.get(
+  '/team',
+  asyncHandler(async (req, res) => {
+    const projectId = req.params.projectId as string;
+    const callerId = req.user!.id;
+    const data = await onboardingService.getOnboardingTeam(projectId, callerId);
+    return successResponse(res, data);
   })
 );
 

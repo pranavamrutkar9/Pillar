@@ -27,10 +27,48 @@ import {
   type GotchasCacheContent,
   type HydratedGotchaItem,
 } from './generateIssueGotchas.js';
+import { resolveLead } from './readinessScheduler.js';
 import { startOfUtcDay } from './generateDay0Brief.js';
 
 export const BRIEF_GENERATE_COOLDOWN_SECONDS = 60;
 export const GOTCHAS_COOLDOWN_SECONDS = 60;
+export const READINESS_GENERATE_COOLDOWN_SECONDS = 300;
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+export interface ReadinessJoinerDto {
+  status: OnboardingArtifactStatus | 'NOT_STARTED';
+  dayNumber: number;
+  dueAt: string;
+  version: number | null;
+  usedFallback: boolean;
+  generatedAt: string | null;
+  error: string | null;
+  joinerContent: unknown | null;
+}
+
+export interface ReadinessLeadDto {
+  status: OnboardingArtifactStatus | 'NOT_STARTED';
+  dayNumber: number;
+  dueAt: string;
+  version: number | null;
+  usedFallback: boolean;
+  generatedAt: string | null;
+  error: string | null;
+  resolvedLeadId: string | null;
+  leadContent: unknown | null;
+}
+
+export interface OnboardingTeamRowDto {
+  userId: string;
+  displayName: string;
+  username: string | null;
+  avatarUrl: string | null;
+  joinedAt: string;
+  dayNumber: number;
+  status: OnboardingArtifactStatus | 'NOT_STARTED';
+  activityLevel: string | null;
+  coverageScore: number | null;
+}
 
 export type IssueGotchasState = 'NONE' | 'AVAILABLE' | 'STALE' | 'CAPPED' | 'DISABLED';
 
@@ -287,7 +325,7 @@ export const onboardingService = {
           }
         }
 
-        await cancelJobsFor(tx, projectId, targetUserId);
+        await cancelJobsFor(tx, projectId, targetUserId, OnboardingJobKind.DAY0_BRIEF);
 
         const existingBrief = await tx.onboardingBrief.findUnique({
           where: {
@@ -829,5 +867,351 @@ export const onboardingService = {
     `;
 
     return { recorded: true };
+  },
+
+  /**
+   * Returns strictly joinerContent to the member themselves OR strictly leadContent
+   * to an effective project admin / resolvedLeadId / explicit leadId.
+   * NEVER returns both contents in one response.
+   */
+  async getReadiness(
+    projectId: string,
+    requesterId: string,
+    requestedUserId?: string
+  ): Promise<
+    | { viewerRole: 'JOINER'; report: ReadinessJoinerDto }
+    | { viewerRole: 'LEAD'; report: ReadinessLeadDto }
+  > {
+    const targetUserId = requestedUserId || requesterId;
+    const isSelf = targetUserId === requesterId;
+
+    const [member, report] = await Promise.all([
+      prisma.projectMember.findUnique({
+        where: {
+          projectId_userId: { projectId, userId: targetUserId },
+        },
+        select: {
+          userId: true,
+          joinedAt: true,
+          leadId: true,
+          onboardingEnabled: true,
+        },
+      }),
+      prisma.onboardingReadinessReport.findUnique({
+        where: {
+          projectId_userId: { projectId, userId: targetUserId },
+        },
+        select: {
+          status: true,
+          version: true,
+          resolvedLeadId: true,
+          memberJoinedAt: true,
+          windowStart: true,
+          windowEnd: true,
+          usedFallback: true,
+          generatedAt: true,
+          error: true,
+          joinerContent: true,
+          leadContent: true,
+        },
+      }),
+    ]);
+
+    if (!isSelf) {
+      const isAdmin = await isEffectiveProjectAdmin(projectId, requesterId);
+      const isResolvedLead = Boolean(report && report.resolvedLeadId === requesterId);
+      const isExplicitLead = Boolean(member && member.leadId === requesterId);
+
+      if (!isAdmin && !isResolvedLead && !isExplicitLead) {
+        throw createHttpError(
+          'ForbiddenError',
+          'You do not have permission to view this member summary'
+        );
+      }
+    }
+
+    if (!member) {
+      throw createHttpError('NotFoundError', 'Project member not found');
+    }
+
+    const joinedAt = member.joinedAt;
+    const dueAt = new Date(joinedAt.getTime() + SEVEN_DAYS_MS);
+    const dayNumber = Math.max(
+      1,
+      Math.min(7, Math.floor((Date.now() - joinedAt.getTime()) / (24 * 60 * 60 * 1000)) + 1)
+    );
+
+    const activeReport =
+      report &&
+      report.status !== OnboardingArtifactStatus.ARCHIVED &&
+      report.memberJoinedAt.getTime() === joinedAt.getTime()
+        ? report
+        : null;
+
+    if (isSelf) {
+      return {
+        viewerRole: 'JOINER',
+        report: {
+          status: activeReport ? activeReport.status : 'NOT_STARTED',
+          dayNumber,
+          dueAt: dueAt.toISOString(),
+          version: activeReport ? activeReport.version : null,
+          usedFallback: activeReport ? activeReport.usedFallback : false,
+          generatedAt: activeReport?.generatedAt
+            ? activeReport.generatedAt.toISOString()
+            : null,
+          error: activeReport?.error ? redactAndTruncateError(activeReport.error) : null,
+          joinerContent: activeReport ? activeReport.joinerContent : null,
+        },
+      };
+    }
+
+    return {
+      viewerRole: 'LEAD',
+      report: {
+        status: activeReport ? activeReport.status : 'NOT_STARTED',
+        dayNumber,
+        dueAt: dueAt.toISOString(),
+        version: activeReport ? activeReport.version : null,
+        usedFallback: activeReport ? activeReport.usedFallback : false,
+        generatedAt: activeReport?.generatedAt
+          ? activeReport.generatedAt.toISOString()
+          : null,
+        error: activeReport?.error ? redactAndTruncateError(activeReport.error) : null,
+        resolvedLeadId: activeReport?.resolvedLeadId ?? member.leadId ?? null,
+        leadContent: activeReport ? activeReport.leadContent : null,
+      },
+    };
+  },
+
+  async generateReadiness(
+    projectId: string,
+    requesterId: string,
+    requestedUserId?: string
+  ): Promise<
+    | { ok: true; status: OnboardingArtifactStatus; version: number }
+    | { ok: false; status: 429; retryAfterSeconds: number; message: string }
+  > {
+    const targetUserId = requestedUserId || requesterId;
+
+    if (targetUserId !== requesterId) {
+      const isAdmin = await isEffectiveProjectAdmin(projectId, requesterId);
+      if (!isAdmin) {
+        throw createHttpError(
+          'ForbiddenError',
+          'Only project admins can regenerate another member summary'
+        );
+      }
+    }
+
+    return prisma.$transaction(
+      async (tx) => {
+        await lockProjectRow(tx, projectId);
+
+        const member = await tx.projectMember.findUnique({
+          where: {
+            projectId_userId: { projectId, userId: targetUserId },
+          },
+          select: {
+            userId: true,
+            joinedAt: true,
+            leadId: true,
+            onboardingEnabled: true,
+          },
+        });
+
+        if (!member || !member.onboardingEnabled) {
+          throw createHttpError(
+            'ConflictError',
+            'Member must belong to this project with onboarding enabled'
+          );
+        }
+
+        // Enforce 5-minute cooldown using PostgreSQL clock
+        const latestJobRows = await tx.$queryRaw<
+          Array<{ id: string; ageSeconds: number }>
+        >`
+          SELECT
+            "id",
+            EXTRACT(EPOCH FROM (NOW() - "createdAt"))::double precision AS "ageSeconds"
+          FROM "onboarding_generation_jobs"
+          WHERE "projectId" = ${projectId}
+            AND "userId" = ${targetUserId}
+            AND "kind" = 'DAY7_READINESS'
+          ORDER BY "createdAt" DESC
+          LIMIT 1
+        `;
+
+        if (latestJobRows.length > 0) {
+          const ageSeconds = Number(latestJobRows[0].ageSeconds);
+          if (ageSeconds < READINESS_GENERATE_COOLDOWN_SECONDS) {
+            const retryAfterSeconds = Math.max(
+              1,
+              Math.ceil(READINESS_GENERATE_COOLDOWN_SECONDS - ageSeconds)
+            );
+            return {
+              ok: false as const,
+              status: 429 as const,
+              retryAfterSeconds,
+              message: `Please wait ${retryAfterSeconds}s before refreshing this summary.`,
+            };
+          }
+        }
+
+        await cancelJobsFor(tx, projectId, targetUserId, OnboardingJobKind.DAY7_READINESS);
+
+        const existing = await tx.onboardingReadinessReport.findUnique({
+          where: {
+            projectId_userId: { projectId, userId: targetUserId },
+          },
+          select: {
+            id: true,
+            version: true,
+            memberJoinedAt: true,
+          },
+        });
+
+        const resolvedLeadId = await resolveLead(tx, projectId, member);
+        const windowStart = member.joinedAt;
+        const windowEnd = new Date(member.joinedAt.getTime() + SEVEN_DAYS_MS);
+        const isRejoin =
+          existing && existing.memberJoinedAt.getTime() !== member.joinedAt.getTime();
+
+        // Keep existing content visible while PENDING on same-join regeneration
+        const report = existing
+          ? await tx.onboardingReadinessReport.update({
+              where: { id: existing.id },
+              data: {
+                resolvedLeadId,
+                memberJoinedAt: member.joinedAt,
+                windowStart,
+                windowEnd,
+                status: OnboardingArtifactStatus.PENDING,
+                version: existing.version + 1,
+                error: null,
+                archivedAt: null,
+                ...(isRejoin
+                  ? {
+                      joinerContent: null as any,
+                      leadContent: null as any,
+                      metricsSnapshot: null as any,
+                      activityLevel: null,
+                      coverageScore: null,
+                      generatedAt: null,
+                    }
+                  : {}),
+              },
+              select: { status: true, version: true },
+            })
+          : await tx.onboardingReadinessReport.create({
+              data: {
+                projectId,
+                userId: targetUserId,
+                resolvedLeadId,
+                memberJoinedAt: member.joinedAt,
+                windowStart,
+                windowEnd,
+                status: OnboardingArtifactStatus.PENDING,
+                version: 1,
+              },
+              select: { status: true, version: true },
+            });
+
+        await enqueueJob(tx, {
+          projectId,
+          userId: targetUserId,
+          kind: OnboardingJobKind.DAY7_READINESS,
+          version: report.version,
+          memberJoinedAt: member.joinedAt,
+          payload: { isManualPreview: true },
+        });
+
+        return { ok: true as const, status: report.status, version: report.version };
+      },
+      { maxWait: 10000, timeout: 30000 }
+    );
+  },
+
+  /**
+   * Lists onboarding members without any report content or opened items.
+   * Admin: all onboarding members. Lead: only their mentees. Others: 403.
+   */
+  async getOnboardingTeam(
+    projectId: string,
+    requesterId: string
+  ): Promise<{ members: OnboardingTeamRowDto[] }> {
+    const [isAdmin, projectMembers, reports] = await Promise.all([
+      isEffectiveProjectAdmin(projectId, requesterId),
+      prisma.projectMember.findMany({
+        where: { projectId, onboardingEnabled: true },
+        select: {
+          userId: true,
+          joinedAt: true,
+          leadId: true,
+          user: {
+            select: {
+              name: true,
+              username: true,
+              avatarUrl: true,
+            },
+          },
+        },
+        orderBy: [{ joinedAt: 'desc' }],
+      }),
+      prisma.onboardingReadinessReport.findMany({
+        where: {
+          projectId,
+          status: { not: OnboardingArtifactStatus.ARCHIVED },
+        },
+        select: {
+          userId: true,
+          memberJoinedAt: true,
+          resolvedLeadId: true,
+          status: true,
+          activityLevel: true,
+          coverageScore: true,
+        },
+      }),
+    ]);
+
+    const reportByUser = new Map(reports.map((r) => [r.userId, r]));
+
+    const visibleMembers = isAdmin
+      ? projectMembers
+      : projectMembers.filter((m) => {
+          const r = reportByUser.get(m.userId);
+          return m.leadId === requesterId || r?.resolvedLeadId === requesterId;
+        });
+
+    if (!isAdmin && visibleMembers.length === 0) {
+      throw createHttpError(
+        'ForbiddenError',
+        'Only project admins or onboarding leads can view the onboarding team'
+      );
+    }
+
+    const nowMs = Date.now();
+    const rows: OnboardingTeamRowDto[] = visibleMembers.map((m) => {
+      const r = reportByUser.get(m.userId);
+      const activeReport =
+        r && r.memberJoinedAt.getTime() === m.joinedAt.getTime() ? r : null;
+      const dayNumber = Math.max(
+        1,
+        Math.min(7, Math.floor((nowMs - m.joinedAt.getTime()) / (24 * 60 * 60 * 1000)) + 1)
+      );
+      return {
+        userId: m.userId,
+        displayName: m.user.name || m.user.username || 'Team member',
+        username: m.user.username,
+        avatarUrl: m.user.avatarUrl,
+        joinedAt: m.joinedAt.toISOString(),
+        dayNumber,
+        status: activeReport ? activeReport.status : 'NOT_STARTED',
+        activityLevel: activeReport?.activityLevel ?? null,
+        coverageScore: activeReport?.coverageScore ?? null,
+      };
+    });
+
+    return { members: rows };
   },
 };
