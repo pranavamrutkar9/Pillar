@@ -254,6 +254,7 @@ export function analyzeOnboardingActivity(
 
   return {
     tierCounts: {
+      // Counts unique (entityType, entityId) items opened in the window — NOT summing viewCount.
       viewed: seenViewPairs.size,
       practiced: practicedCount,
       demonstrated: demonstratedCount,

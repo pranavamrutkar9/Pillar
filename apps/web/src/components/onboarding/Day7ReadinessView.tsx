@@ -564,9 +564,9 @@ export default function Day7ReadinessView({
             </>
           )}
 
-          {/* Gaps */}
+          {/* Areas with no recorded activity */}
           <section className="rounded-xl border border-border bg-card p-5 space-y-3 shadow-xs min-w-0">
-            <h3 className="text-sm font-semibold text-foreground">Gaps in coverage</h3>
+            <h3 className="text-sm font-semibold text-foreground">Areas with no recorded activity</h3>
             {allGapCount === 0 ? (
               <p className="text-xs text-muted-foreground">
                 No untouched modules, accepted ADRs, or active RFCs remain in current project lists.

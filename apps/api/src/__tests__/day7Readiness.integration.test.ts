@@ -270,6 +270,26 @@ describe('Phase 4b — Day 7 scheduler, finalize, privacy, auth, and lifecycle (
       ],
     });
 
+    // Seed matching non-ARCHIVED OnboardingBrief rows (required by Phase 5 scheduler enrollment guard)
+    await prisma.onboardingBrief.createMany({
+      data: [
+        {
+          projectId,
+          userId: joinerDue.id,
+          memberJoinedAt: day8Ago,
+          status: OnboardingArtifactStatus.READY,
+          version: 1,
+        },
+        {
+          projectId,
+          userId: joinerDay6.id,
+          memberJoinedAt: day6Ago,
+          status: OnboardingArtifactStatus.READY,
+          version: 1,
+        },
+      ],
+    });
+
     // Seed an exploration event for joinerDue on secretIssueId inside their window
     await prisma.onboardingExplorationEvent.create({
       data: {
@@ -521,9 +541,14 @@ describe('Phase 4b — Day 7 scheduler, finalize, privacy, auth, and lifecycle (
     expect(empReport.status).toBe(OnboardingArtifactStatus.ARCHIVED);
 
     // Mid-flight removal stale finalize check
+    const d6Backdated = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
     await prisma.projectMember.update({
       where: { projectId_userId: { projectId, userId: joinerDay6.id } },
-      data: { joinedAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) },
+      data: { joinedAt: d6Backdated },
+    });
+    await prisma.onboardingBrief.update({
+      where: { projectId_userId: { projectId, userId: joinerDay6.id } },
+      data: { memberJoinedAt: d6Backdated },
     });
     await runDueReadinessCheck({ projectId });
     const d6Job = await claimDueJob('d7-worker-d6', [OnboardingJobKind.DAY7_READINESS]);

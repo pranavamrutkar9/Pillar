@@ -75,9 +75,14 @@ export interface DueReadinessCheckResult {
 }
 
 /**
- * Finds members whose 7-day onboarding window has elapsed (DB clock NOW())
- * with no active (non-ARCHIVED) report for their current joinedAt, and
- * atomically creates/bumps their PENDING report + DAY7_READINESS job under
+ * Finds members eligible for automatic Day 7 summary generation (DB clock NOW()):
+ * - onboardingEnabled = true
+ * - Enrolled through the new flow: a non-ARCHIVED OnboardingBrief exists with
+ *   memberJoinedAt = pm.joinedAt
+ * - joinedAt + 7 days <= NOW() AND joinedAt > NOW() - 30 days (no stale backlog flood)
+ * - No non-ARCHIVED OnboardingReadinessReport for that memberJoinedAt
+ *
+ * Atomically creates/bumps their PENDING report + DAY7_READINESS job under
  * lockProjectRow so concurrent ticks/instances stay idempotent.
  */
 export async function runDueReadinessCheck(options?: {
@@ -93,6 +98,15 @@ export async function runDueReadinessCheck(options?: {
         WHERE pm."projectId" = ${filterProjectId}
           AND pm."onboardingEnabled" = true
           AND pm."joinedAt" + INTERVAL '7 days' <= NOW()
+          AND pm."joinedAt" > NOW() - INTERVAL '30 days'
+          AND EXISTS (
+            SELECT 1
+            FROM "onboarding_briefs" ob
+            WHERE ob."projectId" = pm."projectId"
+              AND ob."userId" = pm."userId"
+              AND ob."memberJoinedAt" = pm."joinedAt"
+              AND ob."status" <> 'ARCHIVED'
+          )
           AND NOT EXISTS (
             SELECT 1
             FROM "onboarding_readiness_reports" rr
@@ -111,6 +125,15 @@ export async function runDueReadinessCheck(options?: {
         FROM "project_members" pm
         WHERE pm."onboardingEnabled" = true
           AND pm."joinedAt" + INTERVAL '7 days' <= NOW()
+          AND pm."joinedAt" > NOW() - INTERVAL '30 days'
+          AND EXISTS (
+            SELECT 1
+            FROM "onboarding_briefs" ob
+            WHERE ob."projectId" = pm."projectId"
+              AND ob."userId" = pm."userId"
+              AND ob."memberJoinedAt" = pm."joinedAt"
+              AND ob."status" <> 'ARCHIVED'
+          )
           AND NOT EXISTS (
             SELECT 1
             FROM "onboarding_readiness_reports" rr
@@ -132,7 +155,7 @@ export async function runDueReadinessCheck(options?: {
         async (tx) => {
           await lockProjectRow(tx, candidate.projectId);
 
-          const [member, existing] = await Promise.all([
+          const [member, brief, existing] = await Promise.all([
             tx.projectMember.findUnique({
               where: {
                 projectId_userId: {
@@ -145,6 +168,18 @@ export async function runDueReadinessCheck(options?: {
                 leadId: true,
                 joinedAt: true,
                 onboardingEnabled: true,
+              },
+            }),
+            tx.onboardingBrief.findUnique({
+              where: {
+                projectId_userId: {
+                  projectId: candidate.projectId,
+                  userId: candidate.userId,
+                },
+              },
+              select: {
+                memberJoinedAt: true,
+                status: true,
               },
             }),
             tx.onboardingReadinessReport.findUnique({
@@ -167,6 +202,14 @@ export async function runDueReadinessCheck(options?: {
             !member ||
             !member.onboardingEnabled ||
             member.joinedAt.getTime() !== new Date(candidate.joinedAt).getTime()
+          ) {
+            return false;
+          }
+
+          if (
+            !brief ||
+            brief.status === OnboardingArtifactStatus.ARCHIVED ||
+            brief.memberJoinedAt.getTime() !== member.joinedAt.getTime()
           ) {
             return false;
           }
