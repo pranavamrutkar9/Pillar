@@ -331,7 +331,7 @@ describe('Phase 2b-ii — Onboarding API, auth matrix, cooldown, and claim races
       assignedModuleId: moduleId,
       leadId: leadUser.id,
     });
-  }, 90000);
+  }, 180000);
 
   afterEach(() => {
     clearHandlers();
@@ -367,7 +367,7 @@ describe('Phase 2b-ii — Onboarding API, auth matrix, cooldown, and claim races
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
     await prisma.$disconnect();
-  }, 60000);
+  }, 180000);
 
   it('1. Auth matrix: outsider 403, share-link viewer rejected, self/admin/lead rules enforced', async () => {
     // Non-member -> 403

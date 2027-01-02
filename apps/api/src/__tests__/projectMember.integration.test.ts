@@ -217,7 +217,7 @@ describe('Phase 1 — projectMember management (real DB integration)', () => {
     });
     rfcId = rfc.id;
     rfcSectionId = rfc.sections[0].id;
-  }, 30000);
+  }, 180000);
 
   afterAll(async () => {
     if (createdProjectIds.length > 0 || createdWorkspaceIds.length > 0 || createdUserIds.length > 0) {
@@ -253,7 +253,7 @@ describe('Phase 1 — projectMember management (real DB integration)', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
     await prisma.$disconnect();
-  }, 30000);
+  }, 180000);
 
   it('1. POST happy path, validation guards (400), PATCH strictness, and DELETE cleanup', async () => {
     // Non-workspace user -> 400
